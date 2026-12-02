@@ -1,6 +1,6 @@
 // POST /api/admin  { password, receipt, action: "view" | "resend" }
 // Opens a candidate's encrypted result file for the hiring team (used by /admin.html).
-//   view   -> { name, email, total, max, percent, submittedAt, subject, html }
+//   view   -> { name, email, assessment, level, total, max, percent, submittedAt, subject, html }
 //   resend -> emails the result to RESULTS_TO again and returns { sent: true, id }
 // Turned off unless the ADMIN_PASSWORD environment variable is set (at least 8 characters).
 const crypto = require("crypto");
@@ -26,7 +26,7 @@ module.exports = async (req, res) => {
     const r = receipt.open(body.receipt);
     if (!r) return res.status(400).json({ error: "This isn't a valid result file. It may be incomplete, edited, or from a deployment with a different TOKEN_SECRET." });
     const msg = buildEmail(r);
-    const who = `name="${r.name}" email=${r.email || "-"} score=${r.result.total}/${r.result.max} paper=${r.seed}`;
+    const who = `name="${r.name}" email=${r.email || "-"} assessment=${r.track || "python"}${r.level ? "/" + r.level : ""} score=${r.result.total}/${r.result.max} paper=${r.seed}`;
 
     if (body.action === "resend") {
       const id = await sendWithRetry({ ...msg, subject: "[Resent] " + msg.subject, to: process.env.RESULTS_TO, replyTo: r.email || undefined })
@@ -37,7 +37,7 @@ module.exports = async (req, res) => {
 
     console.log(`ADMIN VIEW ${who}`);
     return res.status(200).json({
-      name: r.name, email: r.email, total: r.result.total, max: r.result.max, percent: r.result.percent,
+      name: r.name, email: r.email, assessment: msg.title, level: msg.levelLabel, total: r.result.total, max: r.result.max, percent: r.result.percent,
       startedAt: r.startedAt, submittedAt: r.finishedAt, subject: msg.subject, html: msg.html,
     });
   } catch (e) {

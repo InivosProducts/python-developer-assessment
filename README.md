@@ -1,8 +1,9 @@
-# Python Developer Assessment (Vercel + Mailgun)
+# Developer Assessment: Python and C++ (Vercel + Mailgun)
 
-A rotating 20-question test (14 multiple-choice + 6 free-text) that candidates take in a browser. When they submit, the server grades the test and emails the **candidate name, score, time taken and the full answers** to your hiring inbox through Mailgun.
+A rotating 20-question test (14 multiple-choice + 6 free-text) that candidates take in a browser. After verifying their email, the candidate chooses the **Python Developer** or **C++ Developer** assessment (and, for C++, their level). When they submit, the server grades the test and emails the **candidate name, assessment, level, score, time taken and the full answers** to your hiring inbox through Mailgun.
 
-- Questions come from 8 modules of skill-maps.com/domains/python-developer (Databases & ORMs and Web Frameworks & APIs have been removed). The bank has 87 questions: 71 multiple-choice and 16 free-text, including 10 GitHub Actions interview questions in Testing & CI/CD.
+- **Python:** questions come from 8 modules of skill-maps.com/domains/python-developer (Databases & ORMs and Web Frameworks & APIs have been removed). The bank has 87 questions: 71 multiple-choice and 16 free-text, including 10 GitHub Actions interview questions in Testing & CI/CD.
+- **C++:** standard C++ up to C++14, 8 modules (Fundamentals, STL, OOP & Generic Programming, Memory & RAII, Build/Tooling & Git, Standard Library & Errors, Testing & Debugging, Concurrency & Modern C++). The bank has 124 questions: 100 multiple-choice and 24 free-text, each tagged Beginner, Intermediate, Advanced or Expert. The candidate picks a level, and the paper is **60% their level and 20% each of the other two** (12 + 4 + 4 questions: multiple choice 10/2/2, free text 2/2/2). Expert questions stay in the bank but are never given. The level only changes the C++ paper; Python has no levels.
 - Every candidate gets a different paper: 2–3 questions per module, with question and option order shuffled.
 - **Grading happens on the server.** The browser never receives correct answers, explanations or marking keys.
 - **Time is measured on the server.** The start time sits inside an HMAC-signed token, so the candidate can't change it. Sessions expire after 3 hours.
@@ -11,16 +12,19 @@ A rotating 20-question test (14 multiple-choice + 6 free-text) that candidates t
 - No database is needed. It runs on Vercel's free (Hobby) plan with no npm dependencies.
 
 ```
-api/config.js    GET: tells the page whether email verification is on
+api/config.js    GET: tells the page whether email verification is on, and which assessments/levels exist
 api/verify-email.js  POST: emails a 6-digit code and returns a signed challenge token
-api/start.js     POST: checks the code, creates a paper and returns a signed token plus questions (without answers)
+api/verify-code.js   POST: checks the code and returns a signed "verified" token (valid 1 hour)
+api/start.js     POST: takes the verified token plus the chosen assessment and level, creates a paper and returns a signed token plus questions (without answers)
 api/submit.js    POST: verifies the token, grades, emails the result via Mailgun, returns an encrypted result file
 api/admin.js     POST: opens a result file for the hiring team (used by admin.html)
-lib/bank.enc     question bank with answers, encrypted with TOKEN_SECRET (server only)
+lib/bank.enc     Python question bank with answers, encrypted with TOKEN_SECRET (server only)
 lib/bank.js      decrypts and loads lib/bank.enc
+lib/bank-cpp.enc C++ question bank with answers and levels, encrypted with TOKEN_SECRET (server only)
+lib/bank-cpp.js  decrypts and loads lib/bank-cpp.enc
 lib/bank-crypto.js  bank encryption (AES-256-GCM)
-scripts/bank.js  decrypt / encrypt / check / rekey the bank: `npm run bank:*`
-lib/paper.js     paper builder, token signing, grading
+scripts/bank.js  decrypt / encrypt / check / rekey the banks: `npm run bank:*`
+lib/paper.js     assessments and levels, paper builder, token signing, grading
 lib/verify-email.js  stateless code generation and checking
 lib/email-check.js   typo, domain (DNS) and optional Mailgun mailbox checks
 lib/mail.js      Mailgun sender (with retries)
@@ -79,7 +83,7 @@ Redeploy after you change any variable.
 
 ## 3. Test it
 
-- Open the deployed URL, enter a test name and your email, enter the code you receive, then submit. The email should arrive within a minute (check spam the first time).
+- Open the deployed URL, enter a test name and your email, enter the code you receive, choose an assessment (and a level for C++), then submit. The email should arrive within a minute (check spam the first time).
 - If the email fails, the candidate is told to contact you, and the full result text is printed in **Vercel → Project → Logs** (search for `EMAIL FAILED`), so nothing is lost.
 
 ## 4. When a result email doesn't arrive
@@ -98,23 +102,25 @@ The result file is encrypted with a key derived from `TOKEN_SECRET` (AES-256-GCM
 Failed Mailgun requests are retried automatically (up to 3 attempts) when the cause is temporary: network errors, timeouts, rate limits or Mailgun server errors. Configuration errors are not retried.
 
 The admin page has one password and no account lockout. Use a long random password, and consider adding `/api/admin` to your Vercel Firewall rate-limit rule, e.g. `^/api/(verify-email|start|admin)$`.
-- Locally: `TOKEN_SECRET=… npm test` checks 1,000 generated papers, makes sure no answers reach the browser, confirms the email code is enforced, and confirms tampered tokens are rejected (Mailgun is stubbed).
+- Locally: `TOKEN_SECRET=… npm test` checks 1,000 generated Python papers and 1,000 C++ papers per level (including the 60/20/20 level mix), makes sure no answers reach the browser, confirms the email code is enforced, and confirms tampered tokens are rejected (Mailgun is stubbed).
 
 ## Notes and limits
 
 - Free-text scores are keyword-based estimates (0–2 in 0.5 steps). The email shows each answer, the key points found and the model answer, so a marker can adjust the score.
-- How verification works without a database: the code is never stored. `/api/verify-email` returns a challenge token signed with `TOKEN_SECRET` that holds the name, email, a 15-minute expiry and an HMAC of the code. `/api/start` recomputes the HMAC from the code the candidate types. The test token then carries the verified email, so it can't be swapped later.
+- How verification works without a database: the code is never stored. `/api/verify-email` returns a challenge token signed with `TOKEN_SECRET` that holds the name, email, a 15-minute expiry and an HMAC of the code. `/api/verify-code` recomputes the HMAC from the code the candidate types and returns a signed "verified" token, which `/api/start` accepts with the chosen assessment and level. The test token then carries the verified email, the assessment, the level and the paper seed, so none of them can be swapped later.
 - How the email checks work: no check can prove a mailbox exists except delivering to it, so the 6-digit code stays the final proof. The checks before it stop obvious mistakes: a typo prompt the candidate can override ("No, use what I typed"), a DNS lookup that the domain has mail servers (MX records, or an address record as the standard fallback), and optionally Mailgun's validation, which checks the mailbox itself. If DNS or Mailgun is down or slow, the candidate is let through rather than blocked.
 - To see the checks working, open **Vercel → Project → Logs** and search for `EMAIL CHECK`. Each code request writes one line, for example `EMAIL CHECK result=rejected reason=domain address=j***@nosuch.com typo=none dns=no-domain mailgun=off`. The address is masked; `dns` is `ok`, `no-domain`, `no-mail` or `unknown` (lookup failed, candidate let through); `mailgun` is `off`, the Mailgun result (`deliverable`, `undeliverable`, …) or `unavailable`.
-- Because nothing is stored, the server can't count wrong guesses or rate-limit code requests per address. The 15-minute expiry and 1-in-a-million code keep guessing impractical; if you see abuse, add Vercel's Firewall rate limiting on `/api/verify-email` and `/api/start`.
+- Because nothing is stored, the server can't count wrong guesses or rate-limit code requests per address. The 15-minute expiry and 1-in-a-million code keep guessing impractical; if you see abuse, add Vercel's Firewall rate limiting on `/api/verify-email`, `/api/verify-code` and `/api/start`.
 - With no database there's no single-use enforcement. A candidate could restart and get a new paper, but each attempt is emailed with its own timestamps, so restarts are visible.
-- To edit questions, see **Editing the question bank** below. Each module needs at least 3 multiple-choice and 1 free-text question.
+- To edit questions, see **Editing the question bank** below. Each module needs at least 3 multiple-choice and 1 free-text question. Every C++ question needs `lv: "beginner" | "intermediate" | "advanced" | "expert"`, and the C++ bank must be able to build papers at every level (`bank:encrypt` checks this).
 
 ## Editing the question bank
 
-The questions, answers and marking keys are committed only as `lib/bank.enc`, encrypted with AES-256-GCM using a key derived from `TOKEN_SECRET`. Without the secret, the bank can't be read, and any change made without it is rejected: the app won't start with a tampered `bank.enc`.
+There is one encrypted bank per assessment: `lib/bank.enc` (Python) and `lib/bank-cpp.enc` (C++). The questions, answers and marking keys are committed only in these files, encrypted with AES-256-GCM using a key derived from `TOKEN_SECRET`. Without the secret, the banks can't be read, and any change made without it is rejected: the app won't start a test with a tampered bank.
 
 **One-time setup:** if `lib/bank.js` still holds the plaintext questions, run `TOKEN_SECRET=<the deployment's value> node scripts/bank.js migrate`. It writes `lib/bank.enc` and replaces `lib/bank.js` with the loader. Commit both.
+
+Python bank:
 
 ```bash
 TOKEN_SECRET=<the deployment's value> npm run bank:decrypt   # writes lib/bank.source.js (plaintext, gitignored)
@@ -123,8 +129,17 @@ TOKEN_SECRET=<the deployment's value> npm run bank:encrypt   # validates it and 
 rm lib/bank.source.js                                        # commit only lib/bank.enc
 ```
 
-- `npm run bank:check` confirms `lib/bank.enc` opens with your secret.
-- `lib/bank.source.js` is listed in `.gitignore` and `.vercelignore`, so it is never committed or uploaded.
-- **Changing `TOKEN_SECRET`:** re-encrypt the bank first, or the app won't start: `TOKEN_SECRET=<old> node scripts/bank.js rekey <new>`, commit, then change the variable in Vercel.
-- `npm test` needs the real `TOKEN_SECRET` too, because it loads the bank.
-# python-developer-assessment
+C++ bank: the same commands with `-- cpp`, working on `lib/bank-cpp.source.js` and `lib/bank-cpp.enc`.
+
+```bash
+TOKEN_SECRET=<the deployment's value> npm run bank:decrypt -- cpp
+```
+
+```bash
+TOKEN_SECRET=<the deployment's value> npm run bank:encrypt -- cpp
+```
+
+- `npm run bank:check` confirms both banks open with your secret and are valid.
+- `lib/*.source.js` is listed in `.gitignore` and `.vercelignore`, so the plaintext is never committed or uploaded.
+- **Changing `TOKEN_SECRET`:** re-encrypt the banks first, or the app won't start: `TOKEN_SECRET=<old> node scripts/bank.js rekey <new>` (re-encrypts both), commit, then change the variable in Vercel.
+- `npm test` needs the real `TOKEN_SECRET` too, because it loads the banks.

@@ -4,5 +4,5 @@ node_modules
 .vercel
 env.production
 *.patch
-question-bank-review.pdf
-lib/bank.source.js
+*bank-review.pdf
+lib/*.source.js
