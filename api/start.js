@@ -1,11 +1,13 @@
-// POST /api/start  { name }                       (when EMAIL_VERIFICATION=off)
-// POST /api/start  { challenge, code }            (default: email verified first via /api/verify-email)
-//   ->  { token, paper, startedAt, name, email }
-// The token is HMAC-signed and carries the candidate name, verified email, paper seed and
+// POST /api/start  { verified, track, level? }          (default: email verified first via /api/verify-email + /api/verify-code)
+// POST /api/start  { challenge, code, track, level? }   (also accepted: verify the code and start in one step)
+// POST /api/start  { name, track, level? }              (when EMAIL_VERIFICATION=off)
+//   ->  { token, paper, startedAt, name, email, track, level, title }
+// track is "python" (default) or "cpp"; level ("beginner" | "intermediate" | "advanced") is required for C++ only.
+// The token is HMAC-signed and carries the candidate name, verified email, assessment, level, paper seed and
 // server start time, so none of them can be changed by the browser.
 const crypto = require("crypto");
-const { buildPaper, publicPaper, sign } = require("../lib/paper");
-const { isEnabled, checkChallenge } = require("../lib/verify-email");
+const { buildPaper, publicPaper, sign, normaliseChoice, TRACKS, LEVEL_LABELS } = require("../lib/paper");
+const { isEnabled, checkChallenge, checkVerified } = require("../lib/verify-email");
 
 module.exports = async (req, res) => {
   if (req.method !== "POST") return res.status(405).json({ error: "Use POST" });
@@ -14,18 +16,29 @@ module.exports = async (req, res) => {
     const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body || {};
     let name, email = null;
     if (isEnabled()) {
-      const v = checkChallenge(body.challenge, body.code);
-      if (v.error) return res.status(400).json({ error: v.error });
+      const v = body.verified ? checkVerified(body.verified) : checkChallenge(body.challenge, body.code);
+      if (v.error) return res.status(400).json({ error: v.error, reverify: !!body.verified });
       ({ name, email } = v);
     } else {
       name = String(body.name || "").trim().slice(0, 100);
       if (name.length < 2) return res.status(400).json({ error: "Please enter your full name." });
     }
 
+    const choice = normaliseChoice(body.track, body.level);
+    if (!choice) {
+      const t = TRACKS[body.track];
+      return res.status(400).json({ error: t && t.levels ? "Please choose your level." : "Please choose an assessment." });
+    }
+    const { track, level } = choice;
     const seed = crypto.randomInt(100000, 1000000);
     const startedAt = Date.now();
-    const token = sign({ typ: "test", name, email, seed, startedAt });
-    return res.status(200).json({ token, startedAt, name, email, paper: publicPaper(buildPaper(seed)) });
+    const token = sign({ typ: "test", name, email, track, level, seed, startedAt });
+    console.log(`TEST STARTED name="${name}" email=${email || "-"} assessment=${track}${level ? "/" + level : ""} paper=${seed}`);
+    return res.status(200).json({
+      token, startedAt, name, email, track, level,
+      title: TRACKS[track].title, levelLabel: level ? LEVEL_LABELS[level] : null,
+      paper: publicPaper(buildPaper(seed, track, level)),
+    });
   } catch (e) {
     console.error(e);
     return res.status(500).json({ error: "Server is not configured correctly." });

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Python Developer Assessment</title>
+<title>Inivos Developer Assessment</title>
 <style>
 :root{--bg:#f7f7f5;--card:#fff;--ink:#1d1d1b;--mute:#6b6b66;--line:#e3e2dd;--acc:#2f5bd3;--acc-soft:#e8eefc;--ok:#1f7a4d;--ok-soft:#e5f4ec;--bad:#b3261e;--bad-soft:#fbe9e7;--warn:#9a6700;--warn-soft:#fff4d6}
 @media (prefers-color-scheme:dark){:root{--bg:#161615;--card:#1f1f1e;--ink:#ecebe6;--mute:#a09f99;--line:#33332f;--acc:#7c9cf5;--acc-soft:#232c45;--ok:#5cc28f;--ok-soft:#1b3127;--bad:#f08a80;--bad-soft:#3a1f1c;--warn:#e3b341;--warn-soft:#3a3018}}
@@ -17,6 +17,7 @@ h1{font-size:1.6rem;margin:0 0 4px} h2{font-size:1.15rem;margin:0 0 8px}
 button{font:inherit;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:9px 16px;cursor:pointer}
 button.primary{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
 button:disabled{opacity:.55;cursor:default}
+button.small{font-size:.8rem;padding:3px 10px;margin-left:6px}
 input[type=text],input[type=email]{font:inherit;padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-width:260px}
 textarea{width:100%;min-height:120px;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);resize:vertical}
 code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em}
@@ -44,14 +45,21 @@ pre code{background:none;padding:0}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px;z-index:20}
 .modal .card{max-width:440px;width:100%}
 ul.plain{margin:6px 0 0;padding-left:18px}
+.choices{display:grid;gap:10px;margin:0 0 14px}
+.choice{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border:1px solid var(--line);border-radius:10px;cursor:pointer}
+.choice:hover{border-color:var(--acc)} .choice input{margin-top:5px}
+.choice.sel{border-color:var(--acc);background:var(--acc-soft)}
+.choice b{display:block} .choice small{color:var(--mute);display:block;margin-top:2px}
+.levels{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:0 0 14px}
+fieldset{border:0;margin:0;padding:0;min-width:0} legend{font-weight:600;margin:0 0 8px;padding:0}
 </style>
 </head>
 <body>
 <div class="wrap">
 
 <section id="start">
-  <h1>Python Developer Assessment</h1>
-  <p class="sub">Inivos Global · 20 questions covering Python fundamentals, data structures, OOP, environments, Git, the standard library, testing/CI and async/Docker.</p>
+  <h1>Inivos Developer Assessment</h1>
+  <p class="sub">Inivos Global · a 20-question technical test. You'll choose your assessment (Python Developer or C++ Developer) before the test starts.</p>
   <div class="card">
     <h2>Before you begin</h2>
     <ul class="plain">
@@ -80,6 +88,18 @@ ul.plain{margin:6px 0 0;padding-left:18px}
         <button type="button" id="changeBtn">Change email</button>
       </div>
     </form>
+    <form id="chooseForm" class="hidden">
+      <p style="margin:0 0 12px" id="chooseHello"></p>
+      <fieldset>
+        <legend>Choose your assessment</legend>
+        <div class="choices" id="trackList"></div>
+      </fieldset>
+      <fieldset id="levelBox" class="hidden">
+        <legend>Choose your level</legend>
+        <div class="levels" id="levelList"></div>
+      </fieldset>
+      <div class="row"><button class="primary" id="goBtn" type="submit">Start test</button></div>
+    </form>
     <div class="note hidden" id="suggest">
       <div id="suggestTxt"></div>
       <div class="row" style="margin-top:8px"><button type="button" class="primary" id="useSuggest"></button><button type="button" id="keepMine">No, use what I typed</button></div>
@@ -91,7 +111,7 @@ ul.plain{margin:6px 0 0;padding-left:18px}
 <section id="test" class="hidden">
   <div class="sticky">
     <div class="row" style="justify-content:space-between">
-      <div><strong id="who"></strong> · <span class="timer" id="timer">0:00</span></div>
+      <div><strong id="who"></strong> · <span id="whichTest"></span> · <span class="timer" id="timer">0:00</span> <button type="button" id="switchBtn" class="small">Change assessment</button></div>
       <div class="row" style="flex:1;max-width:340px"><div class="bar"><i id="prog"></i></div><span id="progTxt" style="font-size:.85rem;color:var(--mute)"></span></div>
     </div>
   </div>
@@ -115,6 +135,15 @@ ul.plain{margin:6px 0 0;padding-left:18px}
   </div>
 </section>
 
+<div class="modal hidden" id="switchModal"><div class="card" style="max-width:620px;max-height:calc(100vh - 32px);overflow:auto">
+  <h2>Change assessment or level</h2>
+  <p class="note" id="swWarn" style="margin:0 0 14px"></p>
+  <fieldset><legend>Assessment</legend><div class="choices" id="swTrackList"></div></fieldset>
+  <fieldset id="swLevelBox" class="hidden"><legend>Level</legend><div class="levels" id="swLevelList"></div></fieldset>
+  <div class="row"><button class="primary" id="swYes" type="button">Switch and get new questions</button><button id="swNo" type="button">Keep current test</button></div>
+  <div class="err" id="swErr"></div>
+</div></div>
+
 <div class="modal hidden" id="confirm"><div class="card">
   <h2>Submit your test?</h2>
   <p id="confirmTxt"></p>
@@ -125,7 +154,7 @@ ul.plain{margin:6px 0 0;padding-left:18px}
 <script>
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
-let token="",paper=[],answers=[],startedAt=0,tick=null,name="";
+let token="",paper=[],answers=[],startedAt=0,tick=null,name="",testTitle="Developer";
 
 function show(id){["start","test","done"].forEach(s=>$(s).classList.toggle("hidden",s!==id))}
 
@@ -136,20 +165,96 @@ async function post(url,data){
   return j;
 }
 
-let verifyOn=false,challenge="",email="";
+let verifyOn=false,challenge="",email="",verified="",assessments=[];
 fetch("/api/config").then(r=>r.json()).then(c=>{
-  verifyOn=!!c.emailVerification;
+  verifyOn=!!c.emailVerification;assessments=c.assessments||[];
   $("email").classList.toggle("hidden",!verifyOn);$("email").required=verifyOn;
   $("emailHint").classList.toggle("hidden",!verifyOn);
-  $("startBtn").textContent=verifyOn?"Send code":"Start test";
+  $("startBtn").textContent=verifyOn?"Send code":"Continue";
 }).catch(()=>{});
 
-function begin(j){
-  token=j.token;paper=j.paper;startedAt=Date.now();answers=new Array(paper.length).fill(null);name=j.name||name;
-  $("who").textContent=name;render();show("test");window.scrollTo(0,0);
-  tick=setInterval(()=>{const s=Math.floor((Date.now()-startedAt)/1000);$("timer").textContent=Math.floor(s/60)+":"+String(s%60).padStart(2,"0")},1000);
-  window.addEventListener("beforeunload",guard);
+// Step after the email is verified (or the name entered, when verification is off): choose the assessment,
+// and a level for assessments that have levels (C++).
+const LEVEL_HELP={beginner:"Mostly beginner questions (60%), with some intermediate and advanced.",intermediate:"Mostly intermediate questions (60%), with some beginner and advanced.",advanced:"Mostly advanced questions (60%), with some beginner and intermediate."};
+// Renders the assessment cards (and level cards for assessments with levels) into a picker.
+// ids: { tracks, levelBox, levels, err }; radio names are prefixed so two pickers can share the page.
+function makePicker(ids,prefix,current){
+  const T=$(ids.tracks),LB=$(ids.levelBox),L=$(ids.levels),clearErr=()=>{$(ids.err).textContent=""};
+  const sel=(box,el)=>box.querySelectorAll(".choice").forEach(c=>c.classList.toggle("sel",c.contains(el)));
+  function showLevels(a,lv){
+    LB.classList.toggle("hidden",!(a&&a.levels));
+    L.innerHTML=a&&a.levels?a.levels.map(l=>`<label class="choice"><input type="radio" name="${prefix}level" value="${esc(l.id)}"${l.id===lv?" checked":""}><span><b>${esc(l.label)}</b><small>${esc(LEVEL_HELP[l.id]||"")}</small></span></label>`).join(""):"";
+    L.querySelectorAll("input").forEach(x=>{if(x.checked)sel(L,x);x.addEventListener("change",()=>{clearErr();sel(L,x)})});
+  }
+  T.innerHTML=assessments.map(a=>`<label class="choice"><input type="radio" name="${prefix}track" value="${esc(a.id)}"${current&&a.id===current.track?" checked":""}><span><b>${esc(a.title)} Assessment</b><small>${esc(a.blurb||"")}</small></span></label>`).join("");
+  T.querySelectorAll("input").forEach(el=>{
+    if(el.checked){sel(T,el);showLevels(assessments.find(x=>x.id===el.value),current&&current.level)}
+    el.addEventListener("change",()=>{sel(T,el);showLevels(assessments.find(x=>x.id===el.value));clearErr()});
+  });
+  if(!current) showLevels(null);
+  // Returns { track, level } or null after showing what's missing.
+  return ()=>{
+    const t=T.querySelector("input:checked"),l=L.querySelector("input:checked");
+    const a=t&&assessments.find(x=>x.id===t.value);
+    if(!a){$(ids.err).textContent="Please choose an assessment.";return null}
+    if(a.levels&&!l){$(ids.err).textContent="Please choose your level.";return null}
+    return {track:a.id,level:a.levels?l.value:undefined};
+  };
 }
+let startPick=null;
+function showChoose(list){
+  if(list&&list.length) assessments=list;
+  $("startForm").classList.add("hidden");$("codeForm").classList.add("hidden");$("suggest").classList.add("hidden");
+  $("chooseHello").innerHTML=verifyOn?`Thanks, <b>${esc(name)}</b>. Your email <b>${esc(email)}</b> is verified.`:`Hello <b>${esc(name)}</b>.`;
+  startPick=makePicker({tracks:"trackList",levelBox:"levelBox",levels:"levelList",err:"startErr"},"");
+  $("chooseForm").classList.remove("hidden");$("startErr").textContent="";
+}
+$("chooseForm").addEventListener("submit",async e=>{
+  e.preventDefault();
+  const pick=startPick();if(!pick)return;
+  $("goBtn").disabled=true;$("startErr").textContent="";
+  try{begin(await post("/api/start",verifyOn?{verified,...pick}:{name,...pick}))}
+  catch(err){
+    $("startErr").textContent=err.message;
+    if(err.data&&err.data.reverify){verified="";$("chooseForm").classList.add("hidden");$("startForm").classList.remove("hidden")}
+  }
+  $("goBtn").disabled=false;
+});
+
+let current=null;
+function fmtClock(ms){const s=Math.max(0,Math.floor(ms/1000)),h=Math.floor(s/3600),m=Math.floor(s%3600/60);return (h?h+":"+String(m).padStart(2,"0"):m)+":"+String(s%60).padStart(2,"0")}
+// Shows a paper. On a switch the server keeps the original start time, and so does the timer here.
+function begin(j,keepTimer){
+  token=j.token;paper=j.paper;answers=new Array(paper.length).fill(null);name=j.name||name;
+  testTitle=j.title||testTitle;current={track:j.track,level:j.level};
+  $("who").textContent=name;$("whichTest").textContent=testTitle+(j.levelLabel?" ("+j.levelLabel+")":"");
+  document.title=testTitle+" Assessment";render();show("test");window.scrollTo(0,0);
+  if(!keepTimer){
+    // First paper only: the timer starts now and keeps running through any later switch.
+    startedAt=Date.now();
+    clearInterval(tick);
+    tick=setInterval(()=>{$("timer").textContent=fmtClock(Date.now()-startedAt)},1000);
+    window.addEventListener("beforeunload",guard);
+  }
+}
+
+// Changing the assessment or level during the test: new questions, same running timer.
+let switchPick=null;
+$("switchBtn").onclick=()=>{
+  switchPick=makePicker({tracks:"swTrackList",levelBox:"swLevelBox",levels:"swLevelList",err:"swErr"},"sw",current);
+  const n=answers.filter(answered).length;
+  $("swWarn").textContent=(n?`Your ${n} answer${n>1?"s":""} so far will be cleared and `:"")+(n?"you":"You")+" will get a new set of questions. The timer keeps running from when you started, and the hiring team will see that you changed.";
+  $("swErr").textContent="";$("switchModal").classList.remove("hidden");
+};
+$("swNo").onclick=()=>$("switchModal").classList.add("hidden");
+$("swYes").onclick=async()=>{
+  const pick=switchPick();if(!pick)return;
+  if(pick.track===current.track&&(pick.level||null)===(current.level||null)){$("swErr").textContent="That's the assessment you're already taking. Choose a different assessment or level.";return}
+  $("swYes").disabled=true;$("swErr").textContent="";
+  try{begin(await post("/api/switch",{token,...pick}),true);$("switchModal").classList.add("hidden")}
+  catch(err){$("swErr").textContent=err.message}
+  $("swYes").disabled=false;
+};
 
 let skipTypo=false,typed="";
 async function sendCode(){
@@ -167,7 +272,7 @@ $("startForm").addEventListener("submit",async e=>{
   $("startBtn").disabled=true;$("startErr").textContent="";
   if(email.toLowerCase()!==typed){skipTypo=false;typed=email.toLowerCase()}
   $("suggest").classList.add("hidden");
-  try{ if(verifyOn) await sendCode(); else begin(await post("/api/start",{name})); }
+  try{ if(verifyOn) await sendCode(); else showChoose(); }
   catch(err){showSendError(err)}
   $("startBtn").disabled=false;
 });
@@ -190,7 +295,7 @@ $("codeForm").addEventListener("submit",async e=>{
   const code=$("code").value.replace(/\D/g,"");
   if(code.length!==6){$("startErr").textContent="Please enter the 6-digit code from the email.";return}
   $("codeBtn").disabled=true;$("startErr").textContent="";
-  try{begin(await post("/api/start",{challenge,code}))}
+  try{const j=await post("/api/verify-code",{challenge,code});verified=j.verified;email=j.email||email;name=j.name||name;showChoose(j.assessments)}
   catch(err){$("startErr").textContent=err.message}
   $("codeBtn").disabled=false;
 });
@@ -246,7 +351,7 @@ let receipt="";
 $("dDownload").onclick=()=>{
   const day=new Date().toISOString().slice(0,10);
   const slug=name.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||"candidate";
-  const text=`Python Developer Assessment: result file\nCandidate: ${name}\nSubmitted: ${new Date().toString()}\n\nThis file is encrypted. The hiring team can open it on the assessment's admin page.\n\n${receipt}\n`;
+  const text=`${testTitle} Assessment: result file\nCandidate: ${name}\nSubmitted: ${new Date().toString()}\n\nThis file is encrypted. The hiring team can open it on the assessment's admin page.\n\n${receipt}\n`;
   const a=document.createElement("a");
   a.href=URL.createObjectURL(new Blob([text],{type:"text/plain"}));
   a.download=`assessment-result-${slug}-${day}.txt`;

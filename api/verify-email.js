@@ -1,7 +1,7 @@
 // POST /api/verify-email  { name, email, skipTypoCheck? }  ->  { challenge, expiresAt, email }
 // Checks the address can receive mail (lib/email-check.js), then emails a 6-digit code to the candidate.
-// If the check fails: 400 { error, reason: "typo" | "domain" | "mailbox", suggestion? }. The returned challenge token is passed back to
-// /api/start together with the code. No database is used.
+// If the check fails: 400 { error, reason: "typo" | "domain" | "mailbox", suggestion? }. The returned challenge token is passed to
+// /api/verify-code together with the code. No database is used.
 const { isEnabled, normaliseEmail, createChallenge, CODE_TTL_MS } = require("../lib/verify-email");
 const { sendMailgun } = require("../lib/mail");
 const { checkEmail } = require("../lib/email-check");
@@ -27,7 +27,7 @@ module.exports = async (req, res) => {
     try {
       await sendMailgun({
         to: email,
-        subject: `Your Python Developer Assessment code: ${code}`,
+        subject: `Your Inivos Developer Assessment code: ${code}`,
         text: `Hi ${name},\n\nYour verification code is ${code}\n\nEnter it on the assessment page to start the test. The code expires in ${mins} minutes.\n\nIf you didn't request this, you can ignore this email.`,
         html: `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:15px;color:#222">
 <p>Hi ${esc(name)},</p><p>Your verification code is</p>
