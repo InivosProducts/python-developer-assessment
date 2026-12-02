@@ -5,6 +5,7 @@ A rotating 20-question test (14 multiple-choice + 6 free-text) that candidates t
 - **Python:** questions come from 8 modules of skill-maps.com/domains/python-developer (Databases & ORMs and Web Frameworks & APIs have been removed). The bank has 87 questions: 71 multiple-choice and 16 free-text, including 10 GitHub Actions interview questions in Testing & CI/CD.
 - **C++:** standard C++ up to C++14, 8 modules (Fundamentals, STL, OOP & Generic Programming, Memory & RAII, Build/Tooling & Git, Standard Library & Errors, Testing & Debugging, Concurrency & Modern C++). The bank has 124 questions: 100 multiple-choice and 24 free-text, each tagged Beginner, Intermediate, Advanced or Expert. The candidate picks a level, and the paper is **60% their level and 20% each of the other two** (12 + 4 + 4 questions: multiple choice 10/2/2, free text 2/2/2). Expert questions stay in the bank but are never given. The level only changes the C++ paper; Python has no levels.
 - Every candidate gets a different paper: 2–3 questions per module, with question and option order shuffled.
+- **Candidates can change the assessment or level during the test** ("Change assessment" next to the timer). They get a new set of questions and their earlier answers are cleared, but the timer is **not** reset: the original server start time is kept in the signed token. Each change is recorded and listed in the result email (when, from what, to what) and in the logs (`TEST SWITCHED`); only the final paper is graded. Up to 10 changes per test.
 - **Grading happens on the server.** The browser never receives correct answers, explanations or marking keys.
 - **Time is measured on the server.** The start time sits inside an HMAC-signed token, so the candidate can't change it. Sessions expire after 3 hours.
 - **Email is verified before the test starts.** The candidate enters their name and email, receives a 6-digit code, and enters it to begin. The verified email appears in the result email (and as its Reply-To).
@@ -15,6 +16,7 @@ A rotating 20-question test (14 multiple-choice + 6 free-text) that candidates t
 api/config.js    GET: tells the page whether email verification is on, and which assessments/levels exist
 api/verify-email.js  POST: emails a 6-digit code and returns a signed challenge token
 api/verify-code.js   POST: checks the code and returns a signed "verified" token (valid 1 hour)
+api/switch.js    POST: changes the assessment or level during the test: new paper, same start time
 api/start.js     POST: takes the verified token plus the chosen assessment and level, creates a paper and returns a signed token plus questions (without answers)
 api/submit.js    POST: verifies the token, grades, emails the result via Mailgun, returns an encrypted result file
 api/admin.js     POST: opens a result file for the hiring team (used by admin.html)

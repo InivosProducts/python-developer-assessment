@@ -17,6 +17,7 @@ h1{font-size:1.6rem;margin:0 0 4px} h2{font-size:1.15rem;margin:0 0 8px}
 button{font:inherit;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:9px 16px;cursor:pointer}
 button.primary{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
 button:disabled{opacity:.55;cursor:default}
+button.small{font-size:.8rem;padding:3px 10px;margin-left:6px}
 input[type=text],input[type=email]{font:inherit;padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-width:260px}
 textarea{width:100%;min-height:120px;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);resize:vertical}
 code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em}
@@ -110,7 +111,7 @@ fieldset{border:0;margin:0;padding:0;min-width:0} legend{font-weight:600;margin:
 <section id="test" class="hidden">
   <div class="sticky">
     <div class="row" style="justify-content:space-between">
-      <div><strong id="who"></strong> · <span id="whichTest"></span> · <span class="timer" id="timer">0:00</span></div>
+      <div><strong id="who"></strong> · <span id="whichTest"></span> · <span class="timer" id="timer">0:00</span> <button type="button" id="switchBtn" class="small">Change assessment</button></div>
       <div class="row" style="flex:1;max-width:340px"><div class="bar"><i id="prog"></i></div><span id="progTxt" style="font-size:.85rem;color:var(--mute)"></span></div>
     </div>
   </div>
@@ -133,6 +134,15 @@ fieldset{border:0;margin:0;padding:0;min-width:0} legend{font-weight:600;margin:
     <button class="primary" id="dDownload" type="button">Download result file</button>
   </div>
 </section>
+
+<div class="modal hidden" id="switchModal"><div class="card" style="max-width:620px;max-height:calc(100vh - 32px);overflow:auto">
+  <h2>Change assessment or level</h2>
+  <p class="note" id="swWarn" style="margin:0 0 14px"></p>
+  <fieldset><legend>Assessment</legend><div class="choices" id="swTrackList"></div></fieldset>
+  <fieldset id="swLevelBox" class="hidden"><legend>Level</legend><div class="levels" id="swLevelList"></div></fieldset>
+  <div class="row"><button class="primary" id="swYes" type="button">Switch and get new questions</button><button id="swNo" type="button">Keep current test</button></div>
+  <div class="err" id="swErr"></div>
+</div></div>
 
 <div class="modal hidden" id="confirm"><div class="card">
   <h2>Submit your test?</h2>
@@ -166,30 +176,43 @@ fetch("/api/config").then(r=>r.json()).then(c=>{
 // Step after the email is verified (or the name entered, when verification is off): choose the assessment,
 // and a level for assessments that have levels (C++).
 const LEVEL_HELP={beginner:"Mostly beginner questions (60%), with some intermediate and advanced.",intermediate:"Mostly intermediate questions (60%), with some beginner and advanced.",advanced:"Mostly advanced questions (60%), with some beginner and intermediate."};
+// Renders the assessment cards (and level cards for assessments with levels) into a picker.
+// ids: { tracks, levelBox, levels, err }; radio names are prefixed so two pickers can share the page.
+function makePicker(ids,prefix,current){
+  const T=$(ids.tracks),LB=$(ids.levelBox),L=$(ids.levels),clearErr=()=>{$(ids.err).textContent=""};
+  const sel=(box,el)=>box.querySelectorAll(".choice").forEach(c=>c.classList.toggle("sel",c.contains(el)));
+  function showLevels(a,lv){
+    LB.classList.toggle("hidden",!(a&&a.levels));
+    L.innerHTML=a&&a.levels?a.levels.map(l=>`<label class="choice"><input type="radio" name="${prefix}level" value="${esc(l.id)}"${l.id===lv?" checked":""}><span><b>${esc(l.label)}</b><small>${esc(LEVEL_HELP[l.id]||"")}</small></span></label>`).join(""):"";
+    L.querySelectorAll("input").forEach(x=>{if(x.checked)sel(L,x);x.addEventListener("change",()=>{clearErr();sel(L,x)})});
+  }
+  T.innerHTML=assessments.map(a=>`<label class="choice"><input type="radio" name="${prefix}track" value="${esc(a.id)}"${current&&a.id===current.track?" checked":""}><span><b>${esc(a.title)} Assessment</b><small>${esc(a.blurb||"")}</small></span></label>`).join("");
+  T.querySelectorAll("input").forEach(el=>{
+    if(el.checked){sel(T,el);showLevels(assessments.find(x=>x.id===el.value),current&&current.level)}
+    el.addEventListener("change",()=>{sel(T,el);showLevels(assessments.find(x=>x.id===el.value));clearErr()});
+  });
+  if(!current) showLevels(null);
+  // Returns { track, level } or null after showing what's missing.
+  return ()=>{
+    const t=T.querySelector("input:checked"),l=L.querySelector("input:checked");
+    const a=t&&assessments.find(x=>x.id===t.value);
+    if(!a){$(ids.err).textContent="Please choose an assessment.";return null}
+    if(a.levels&&!l){$(ids.err).textContent="Please choose your level.";return null}
+    return {track:a.id,level:a.levels?l.value:undefined};
+  };
+}
+let startPick=null;
 function showChoose(list){
   if(list&&list.length) assessments=list;
   $("startForm").classList.add("hidden");$("codeForm").classList.add("hidden");$("suggest").classList.add("hidden");
   $("chooseHello").innerHTML=verifyOn?`Thanks, <b>${esc(name)}</b>. Your email <b>${esc(email)}</b> is verified.`:`Hello <b>${esc(name)}</b>.`;
-  $("trackList").innerHTML=assessments.map((a,i)=>`<label class="choice"><input type="radio" name="track" value="${esc(a.id)}"><span><b>${esc(a.title)} Assessment</b><small>${esc(a.blurb||"")}</small></span></label>`).join("");
-  $("levelBox").classList.add("hidden");$("levelList").innerHTML="";
-  $("trackList").querySelectorAll("input").forEach(el=>el.addEventListener("change",()=>{
-    $("trackList").querySelectorAll(".choice").forEach(c=>c.classList.toggle("sel",c.contains(el)));
-    const a=assessments.find(x=>x.id===el.value);
-    $("levelBox").classList.toggle("hidden",!(a&&a.levels));
-    $("levelList").innerHTML=a&&a.levels?a.levels.map(l=>`<label class="choice"><input type="radio" name="level" value="${esc(l.id)}"><span><b>${esc(l.label)}</b><small>${esc(LEVEL_HELP[l.id]||"")}</small></span></label>`).join(""):"";
-    $("levelList").querySelectorAll("input").forEach(x=>x.addEventListener("change",()=>{$("startErr").textContent="";$("levelList").querySelectorAll(".choice").forEach(c=>c.classList.toggle("sel",c.contains(x)))}));
-    $("startErr").textContent="";
-  }));
+  startPick=makePicker({tracks:"trackList",levelBox:"levelBox",levels:"levelList",err:"startErr"},"");
   $("chooseForm").classList.remove("hidden");$("startErr").textContent="";
 }
 $("chooseForm").addEventListener("submit",async e=>{
   e.preventDefault();
-  const t=document.querySelector('input[name="track"]:checked'),l=document.querySelector('input[name="level"]:checked');
-  const a=t&&assessments.find(x=>x.id===t.value);
-  if(!a){$("startErr").textContent="Please choose an assessment.";return}
-  if(a.levels&&!l){$("startErr").textContent="Please choose your level.";return}
+  const pick=startPick();if(!pick)return;
   $("goBtn").disabled=true;$("startErr").textContent="";
-  const pick={track:a.id,level:a.levels?l.value:undefined};
   try{begin(await post("/api/start",verifyOn?{verified,...pick}:{name,...pick}))}
   catch(err){
     $("startErr").textContent=err.message;
@@ -198,14 +221,40 @@ $("chooseForm").addEventListener("submit",async e=>{
   $("goBtn").disabled=false;
 });
 
-function begin(j){
-  token=j.token;paper=j.paper;startedAt=Date.now();answers=new Array(paper.length).fill(null);name=j.name||name;
-  testTitle=j.title||testTitle;
+let current=null;
+function fmtClock(ms){const s=Math.max(0,Math.floor(ms/1000)),h=Math.floor(s/3600),m=Math.floor(s%3600/60);return (h?h+":"+String(m).padStart(2,"0"):m)+":"+String(s%60).padStart(2,"0")}
+// Shows a paper. On a switch the server keeps the original start time, and so does the timer here.
+function begin(j,keepTimer){
+  token=j.token;paper=j.paper;answers=new Array(paper.length).fill(null);name=j.name||name;
+  testTitle=j.title||testTitle;current={track:j.track,level:j.level};
   $("who").textContent=name;$("whichTest").textContent=testTitle+(j.levelLabel?" ("+j.levelLabel+")":"");
   document.title=testTitle+" Assessment";render();show("test");window.scrollTo(0,0);
-  tick=setInterval(()=>{const s=Math.floor((Date.now()-startedAt)/1000);$("timer").textContent=Math.floor(s/60)+":"+String(s%60).padStart(2,"0")},1000);
-  window.addEventListener("beforeunload",guard);
+  if(!keepTimer){
+    // First paper only: the timer starts now and keeps running through any later switch.
+    startedAt=Date.now();
+    clearInterval(tick);
+    tick=setInterval(()=>{$("timer").textContent=fmtClock(Date.now()-startedAt)},1000);
+    window.addEventListener("beforeunload",guard);
+  }
 }
+
+// Changing the assessment or level during the test: new questions, same running timer.
+let switchPick=null;
+$("switchBtn").onclick=()=>{
+  switchPick=makePicker({tracks:"swTrackList",levelBox:"swLevelBox",levels:"swLevelList",err:"swErr"},"sw",current);
+  const n=answers.filter(answered).length;
+  $("swWarn").textContent=(n?`Your ${n} answer${n>1?"s":""} so far will be cleared and `:"")+(n?"you":"You")+" will get a new set of questions. The timer keeps running from when you started, and the hiring team will see that you changed.";
+  $("swErr").textContent="";$("switchModal").classList.remove("hidden");
+};
+$("swNo").onclick=()=>$("switchModal").classList.add("hidden");
+$("swYes").onclick=async()=>{
+  const pick=switchPick();if(!pick)return;
+  if(pick.track===current.track&&(pick.level||null)===(current.level||null)){$("swErr").textContent="That's the assessment you're already taking. Choose a different assessment or level.";return}
+  $("swYes").disabled=true;$("swErr").textContent="";
+  try{begin(await post("/api/switch",{token,...pick}),true);$("switchModal").classList.add("hidden")}
+  catch(err){$("swErr").textContent=err.message}
+  $("swYes").disabled=false;
+};
 
 let skipTypo=false,typed="";
 async function sendCode(){

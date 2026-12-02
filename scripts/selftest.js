@@ -142,6 +142,30 @@ const res = () => { const r = { code: 0, body: null, headers: {} }; r.status = c
   const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(tb, "base64url")), level: "beginner" })).toString("base64url") + "." + tm;
   const rf2 = res(); await submit({ method: "POST", body: { token: forged, answers: [] } }, rf2);
   assert.strictEqual(rf2.code, 400);
+  // Changing the assessment or level during the test: new paper, same start time, recorded for the hiring team.
+  const sw = require("../api/switch");
+  const swCall = async (body) => { const r = res(); await sw({ method: "POST", body }, r); return r; };
+  assert.strictEqual((await swCall({ token: cpp.body.token, track: "cpp", level: "intermediate" })).code, 400, "same choice refused");
+  assert.strictEqual((await swCall({ token: cpp.body.token, track: "cpp" })).code, 400, "C++ needs a level");
+  assert.strictEqual((await swCall({ token: vc.body.verified, track: "python" })).code, 400, "needs a test token");
+  assert.strictEqual((await swCall({ token: cpp.body.token.replace(/.$/, "x"), track: "python" })).code, 400, "tampered token refused");
+  const sw1 = await swCall({ token: cpp.body.token, track: "cpp", level: "beginner" });
+  assert.strictEqual(sw1.code, 200); assert.strictEqual(sw1.body.startedAt, cpp.body.startedAt, "timer not reset");
+  assert.strictEqual(sw1.body.levelLabel, "Beginner"); assert.strictEqual(sw1.body.paper.length, 20);
+  assert.ok(!/"a":|"keys"|"model"|"why"|"lv"/.test(JSON.stringify(sw1.body.paper)));
+  const sw2 = await swCall({ token: sw1.body.token, track: "python" });
+  assert.strictEqual(sw2.code, 200); assert.strictEqual(sw2.body.startedAt, cpp.body.startedAt); assert.strictEqual(sw2.body.level, null);
+  assert.strictEqual(sw2.body.switches, 2);
+  const swSub = res(); await submit({ method: "POST", body: { token: sw2.body.token, answers: [] } }, swSub);
+  assert.strictEqual(swSub.code, 200);
+  assert.ok(sent.body.subject.startsWith("Python Developer test: Test Candidate"), sent.body.subject);
+  assert.ok(/Assessment changed during the test \(2x[^\n]*\n- [^\n]*C\+\+ Developer \(Intermediate\) → C\+\+ Developer \(Beginner\)[^\n]*\n- [^\n]*C\+\+ Developer \(Beginner\) → Python Developer/.test(sent.body.text), "switch history in email");
+  assert.strictEqual(require("../lib/receipt").open(swSub.body.receipt).switches.length, 2);
+  { const realNow = Date.now; Date.now = () => cpp.body.startedAt + 3 * 60 * 60 * 1000 + 1000;
+    const exp = await swCall({ token: sw2.body.token, track: "cpp", level: "advanced" }); Date.now = realNow;
+    assert.strictEqual(exp.code, 400, "expired session can't switch"); }
+  { let tk = r1.body.token; for (let i = 0; i < 10; i++) { const r = await swCall({ token: tk, track: i % 2 ? "python" : "cpp", level: "beginner" }); assert.strictEqual(r.code, 200); tk = r.body.token; }
+    assert.strictEqual((await swCall({ token: tk, track: "cpp", level: "advanced" })).code, 400, "switch limit"); }
   const vExp = require("../lib/verify-email");
   const realNow = Date.now; Date.now = () => realNow() + vExp.VERIFIED_TTL_MS + 1000;
   const late = res(); await start({ method: "POST", body: { verified: vc.body.verified, track: "python" } }, late);
@@ -236,6 +260,6 @@ const res = () => { const r = { code: 0, body: null, headers: {} }; r.status = c
   process.env.TOKEN_SECRET = "local-test-secret-1234567890";
   delete process.env.ADMIN_PASSWORD;
 
-  console.log("OK  1000 Python papers and 3x1000 C++ papers (beginner/intermediate/advanced mix) valid, assessment choice signed into the token, no answers leaked, email verification enforced, email existence checks, tamper rejected, result recovery");
+  console.log("OK  1000 Python papers and 3x1000 C++ papers (beginner/intermediate/advanced mix) valid, assessment choice signed into the token, mid-test switching keeps the start time, no answers leaked, email verification enforced, email existence checks, tamper rejected, result recovery");
   console.log("Email subject:", sent.body.subject);
 })().catch(e => { console.error(e); process.exit(1); });

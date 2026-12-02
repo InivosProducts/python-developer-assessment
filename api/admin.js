@@ -26,7 +26,7 @@ module.exports = async (req, res) => {
     const r = receipt.open(body.receipt);
     if (!r) return res.status(400).json({ error: "This isn't a valid result file. It may be incomplete, edited, or from a deployment with a different TOKEN_SECRET." });
     const msg = buildEmail(r);
-    const who = `name="${r.name}" email=${r.email || "-"} assessment=${r.track || "python"}${r.level ? "/" + r.level : ""} score=${r.result.total}/${r.result.max} paper=${r.seed}`;
+    const who = `name="${r.name}" email=${r.email || "-"} assessment=${r.track || "python"}${r.level ? "/" + r.level : ""} score=${r.result.total}/${r.result.max} paper=${r.seed}${r.switches && r.switches.length ? " switches=" + r.switches.length : ""}`;
 
     if (body.action === "resend") {
       const id = await sendWithRetry({ ...msg, subject: "[Resent] " + msg.subject, to: process.env.RESULTS_TO, replyTo: r.email || undefined })
