@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Question bank tool. Needs the same TOKEN_SECRET as the deployment.
-// Each command takes an optional bank name: python (default) or cpp.
-//   TOKEN_SECRET=… npm run bank:decrypt [-- cpp]   lib/bank[-cpp].enc -> lib/bank[-cpp].source.js (plaintext, gitignored)
-//   TOKEN_SECRET=… npm run bank:encrypt [-- cpp]   lib/bank[-cpp].source.js -> lib/bank[-cpp].enc (then delete the plaintext)
+// Each command takes an optional bank name: python (default), cpp or android.
+//   TOKEN_SECRET=… npm run bank:decrypt [-- cpp|android]   lib/bank[-cpp|-android].enc -> lib/bank[-cpp|-android].source.js (plaintext, gitignored)
+//   TOKEN_SECRET=… npm run bank:encrypt [-- cpp|android]   lib/bank[-cpp|-android].source.js -> lib/bank[-cpp|-android].enc (then delete the plaintext)
 //   TOKEN_SECRET=… npm run bank:check              confirms every bank decrypts and is valid (or pass a bank name)
 //   TOKEN_SECRET=… node scripts/bank.js rekey NEW_SECRET   re-encrypts every bank for a new TOKEN_SECRET
 //   TOKEN_SECRET=… node scripts/bank.js migrate   one-time switch: encrypts the plaintext lib/bank.js into
@@ -71,7 +71,7 @@ try {
     if (!next || BANKS[next]) throw new Error("usage: TOKEN_SECRET=old node scripts/bank.js rekey NEW_SECRET");
     const plain = Object.entries(BANKS).map(([t, x]) => [x.enc, decrypt(fs.readFileSync(x.enc, "utf8"), secret)]); // all or nothing
     plain.forEach(([enc, src]) => fs.writeFileSync(enc, encrypt(src, next)));
-    console.log(`Re-encrypted ${plain.map(([enc]) => rel(enc)).join(" and ")} for the new TOKEN_SECRET.`);
+    console.log(`Re-encrypted ${plain.map(([enc]) => rel(enc)).join(", ")} for the new TOKEN_SECRET.`);
   } else if (cmd === "migrate") {
     const bankJs = path.join(__dirname, "../lib/bank.js");
     const src = fs.readFileSync(bankJs, "utf8");
@@ -82,7 +82,7 @@ try {
     fs.writeFileSync(bankJs, LOADER);
     console.log(`Encrypted ${bank.length} questions into lib/bank.enc and replaced lib/bank.js with the loader.`);
   } else {
-    console.log("usage: node scripts/bank.js decrypt [python|cpp] [--force] | encrypt [python|cpp] | check [python|cpp] | rekey NEW_SECRET | migrate");
+    console.log("usage: node scripts/bank.js decrypt [python|cpp|android] [--force] | encrypt [python|cpp|android] | check [python|cpp|android] | rekey NEW_SECRET | migrate");
     process.exitCode = 2;
   }
 } catch (e) {
