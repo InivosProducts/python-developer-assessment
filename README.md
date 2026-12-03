@@ -1,9 +1,10 @@
-# Developer Assessment: Python and C++ (Vercel + Mailgun)
+# Developer Assessment: Python, C++ and Android/Kotlin (Vercel + Mailgun)
 
-A rotating 20-question test (14 multiple-choice + 6 free-text) that candidates take in a browser. After verifying their email, the candidate chooses the **Python Developer** or **C++ Developer** assessment (and, for C++, their level). When they submit, the server grades the test and emails the **candidate name, assessment, level, score, time taken and the full answers** to your hiring inbox through Mailgun.
+A rotating 20-question test (14 multiple-choice + 6 free-text) that candidates take in a browser. After verifying their email, the candidate chooses the **Python Developer**, **C++ Developer** or **Android/Kotlin Embedded Developer (Mid-level)** assessment (and, for C++, their level). When they submit, the server grades the test and emails the **candidate name, assessment, level, score, time taken and the full answers** to your hiring inbox through Mailgun.
 
 - **Python:** questions come from 8 modules of skill-maps.com/domains/python-developer (Databases & ORMs and Web Frameworks & APIs have been removed). The bank has 87 questions: 71 multiple-choice and 16 free-text, including 10 GitHub Actions interview questions in Testing & CI/CD.
-- **C++:** standard C++ up to C++14, 8 modules (Fundamentals, STL, OOP & Generic Programming, Memory & RAII, Build/Tooling & Git, Standard Library & Errors, Testing & Debugging, Concurrency & Modern C++). The bank has 124 questions: 100 multiple-choice and 24 free-text, each tagged Beginner, Intermediate, Advanced or Expert. The candidate picks a level, and the paper is **60% their level and 20% each of the other two** (12 + 4 + 4 questions: multiple choice 10/2/2, free text 2/2/2). Expert questions stay in the bank but are never given. The level only changes the C++ paper; Python has no levels.
+- **C++:** standard C++ up to C++14, 8 modules (Fundamentals, STL, OOP & Generic Programming, Memory & RAII, Build/Tooling & Git, Standard Library & Errors, Testing & Debugging, Concurrency & Modern C++). The bank has 124 questions: 100 multiple-choice and 24 free-text, each tagged Beginner, Intermediate, Advanced or Expert. The candidate picks a level, and the paper is **60% their level and 20% each of the other two** (12 + 4 + 4 questions: multiple choice 10/2/2, free text 2/2/2). Expert questions stay in the bank but are never given. The level only changes the C++ paper; Python and Android/Kotlin have no levels.
+- **Android/Kotlin Embedded Developer (Mid-level):** for automotive Android roles (about 5 years' experience). 8 modules: Java & Kotlin; Android Platform & Automotive (AAOS: Binder/AIDL, VHAL, Car API, SELinux, power); Android Native, JNI & C++11/14; Embedded & Hardware-Software Interaction (CAN, signal decoding, real-time limits, drivers); Debugging & Troubleshooting (logcat, ANRs, tombstones, dumpsys, Perfetto); Testing, Validation & Verification (test techniques, mocking, CTS/VTS, HIL); Linux, Build & CI/CD (AOSP build, repo, Git, Gerrit, pipelines); Agile & Collaboration (Scrum, Kanban, SAFe). The bank has 87 questions: 71 multiple-choice and 16 free-text, all pitched at mid level, and papers are built the same way as Python.
 - Every candidate gets a different paper: 2–3 questions per module, with question and option order shuffled.
 - **Candidates can change the assessment or level during the test** ("Change assessment" next to the timer). They get a new set of questions and their earlier answers are cleared, but the timer is **not** reset: the original server start time is kept in the signed token. Each change is recorded and listed in the result email (when, from what, to what) and in the logs (`TEST SWITCHED`); only the final paper is graded. Up to 10 changes per test.
 - **Grading happens on the server.** The browser never receives correct answers, explanations or marking keys.
@@ -24,6 +25,8 @@ lib/bank.enc     Python question bank with answers, encrypted with TOKEN_SECRET 
 lib/bank.js      decrypts and loads lib/bank.enc
 lib/bank-cpp.enc C++ question bank with answers and levels, encrypted with TOKEN_SECRET (server only)
 lib/bank-cpp.js  decrypts and loads lib/bank-cpp.enc
+lib/bank-android.enc Android/Kotlin Embedded (mid-level) question bank, encrypted with TOKEN_SECRET (server only)
+lib/bank-android.js  decrypts and loads lib/bank-android.enc
 lib/bank-crypto.js  bank encryption (AES-256-GCM)
 scripts/bank.js  decrypt / encrypt / check / rekey the banks: `npm run bank:*`
 lib/paper.js     assessments and levels, paper builder, token signing, grading
@@ -104,7 +107,7 @@ The result file is encrypted with a key derived from `TOKEN_SECRET` (AES-256-GCM
 Failed Mailgun requests are retried automatically (up to 3 attempts) when the cause is temporary: network errors, timeouts, rate limits or Mailgun server errors. Configuration errors are not retried.
 
 The admin page has one password and no account lockout. Use a long random password, and consider adding `/api/admin` to your Vercel Firewall rate-limit rule, e.g. `^/api/(verify-email|start|admin)$`.
-- Locally: `TOKEN_SECRET=… npm test` checks 1,000 generated Python papers and 1,000 C++ papers per level (including the 60/20/20 level mix), makes sure no answers reach the browser, confirms the email code is enforced, and confirms tampered tokens are rejected (Mailgun is stubbed).
+- Locally: `TOKEN_SECRET=… npm test` checks 1,000 generated Python papers, 1,000 Android/Kotlin papers and 1,000 C++ papers per level (including the 60/20/20 level mix), makes sure no answers reach the browser, confirms the email code is enforced, and confirms tampered tokens are rejected (Mailgun is stubbed).
 
 ## Notes and limits
 
@@ -118,7 +121,7 @@ The admin page has one password and no account lockout. Use a long random passwo
 
 ## Editing the question bank
 
-There is one encrypted bank per assessment: `lib/bank.enc` (Python) and `lib/bank-cpp.enc` (C++). The questions, answers and marking keys are committed only in these files, encrypted with AES-256-GCM using a key derived from `TOKEN_SECRET`. Without the secret, the banks can't be read, and any change made without it is rejected: the app won't start a test with a tampered bank.
+There is one encrypted bank per assessment: `lib/bank.enc` (Python), `lib/bank-cpp.enc` (C++) and `lib/bank-android.enc` (Android/Kotlin). The questions, answers and marking keys are committed only in these files, encrypted with AES-256-GCM using a key derived from `TOKEN_SECRET`. Without the secret, the banks can't be read, and any change made without it is rejected: the app won't start a test with a tampered bank.
 
 **One-time setup:** if `lib/bank.js` still holds the plaintext questions, run `TOKEN_SECRET=<the deployment's value> node scripts/bank.js migrate`. It writes `lib/bank.enc` and replaces `lib/bank.js` with the loader. Commit both.
 
@@ -141,7 +144,17 @@ TOKEN_SECRET=<the deployment's value> npm run bank:decrypt -- cpp
 TOKEN_SECRET=<the deployment's value> npm run bank:encrypt -- cpp
 ```
 
-- `npm run bank:check` confirms both banks open with your secret and are valid.
+Android/Kotlin bank: the same commands with `-- android`, working on `lib/bank-android.source.js` and `lib/bank-android.enc`.
+
+```bash
+TOKEN_SECRET=<the deployment's value> npm run bank:decrypt -- android
+```
+
+```bash
+TOKEN_SECRET=<the deployment's value> npm run bank:encrypt -- android
+```
+
+- `npm run bank:check` confirms all banks open with your secret and are valid.
 - `lib/*.source.js` is listed in `.gitignore` and `.vercelignore`, so the plaintext is never committed or uploaded.
-- **Changing `TOKEN_SECRET`:** re-encrypt the banks first, or the app won't start: `TOKEN_SECRET=<old> node scripts/bank.js rekey <new>` (re-encrypts both), commit, then change the variable in Vercel.
+- **Changing `TOKEN_SECRET`:** re-encrypt the banks first, or the app won't start: `TOKEN_SECRET=<old> node scripts/bank.js rekey <new>` (re-encrypts all banks), commit, then change the variable in Vercel.
 - `npm test` needs the real `TOKEN_SECRET` too, because it loads the banks.

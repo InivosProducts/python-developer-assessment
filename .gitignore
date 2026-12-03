@@ -4,5 +4,9 @@ node_modules
 .vercel
 env.production
 *.patch
+# Readable question-bank exports (contain answers): never commit
 *bank-review.pdf
+*bank*.pdf
+*question*.pdf
+*review*.pdf
 lib/*.source.js

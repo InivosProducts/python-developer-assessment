@@ -17,6 +17,7 @@ const assert = require("assert");
 const { buildPaper, publicPaper, LEVELS } = require("../lib/paper");
 const { MODULES } = require("../lib/bank");
 const CPP = require("../lib/bank-cpp");
+const AND = require("../lib/bank-android");
 let sent = null, mgValidate = null, mgSend = [], sendCalls = 0;
 global.fetch = async (url, opts = {}) => {
   if (url.includes("/address/validate")) {
@@ -83,6 +84,19 @@ for (const level of LEVELS) {
   }
   assert.deepStrictEqual(buildPaper(123456, "cpp", level), buildPaper(123456, "cpp", level), "same seed, same paper");
 }
+// Android/Kotlin papers (mid-level, no levels): same shape as Python.
+for (let s = 100000; s < 101000; s++) {
+  const p = buildPaper(s, "android");
+  assert.strictEqual(p.length, 20);
+  assert.strictEqual(p.filter(q => q.type === "text").length, 6);
+  assert.strictEqual(new Set(p.map(q => q.id)).size, 20);
+  p.forEach(q => assert.strictEqual(AND.BANK[q.id].q, q.q));
+  const per = {}; p.forEach(q => per[q.m] = (per[q.m] || 0) + 1);
+  assert.strictEqual(Object.keys(per).length, AND.MODULES.length);
+  Object.values(per).forEach(v => assert.ok(v >= 2 && v <= 3));
+  assert.ok(!/"a":|"keys"|"model"|"why"|"src"/.test(JSON.stringify(publicPaper(p))), "answers leaked to client");
+}
+assert.deepStrictEqual(buildPaper(123456, "android", "advanced"), buildPaper(123456, "android"), "Android ignores levels");
 assert.throws(() => buildPaper(1, "cpp"), /unknown assessment/);
 assert.throws(() => buildPaper(1, "java"), /unknown assessment/);
 const res = () => { const r = { code: 0, body: null, headers: {} }; r.status = c => (r.code = c, r); r.json = b => (r.body = b, r); r.setHeader = (k, v) => r.headers[k] = v; return r; };
@@ -113,7 +127,8 @@ const res = () => { const r = { code: 0, body: null, headers: {} }; r.status = c
   assert.strictEqual(vcBad.code, 400);
   const vc = res(); await verifyCode({ method: "POST", body: { challenge: v.body.challenge, code } }, vc);
   assert.strictEqual(vc.code, 200); assert.strictEqual(vc.body.email, "cand@example.com");
-  assert.deepStrictEqual(vc.body.assessments.map(a => a.id), ["python", "cpp"]);
+  assert.deepStrictEqual(vc.body.assessments.map(a => a.id), ["python", "cpp", "android"]);
+  assert.strictEqual(vc.body.assessments[2].levels, null, "Android/Kotlin has no levels");
   assert.deepStrictEqual(vc.body.assessments[1].levels.map(l => l.id), ["beginner", "intermediate", "advanced"]);
   assert.strictEqual(vc.body.assessments[0].levels, null, "levels are for C++ only");
   const noLevel = res(); await start({ method: "POST", body: { verified: vc.body.verified, track: "cpp" } }, noLevel);
@@ -126,6 +141,13 @@ const res = () => { const r = { code: 0, body: null, headers: {} }; r.status = c
   assert.strictEqual(rv.code, 400, "a verified token is not a test token");
   const py = res(); await start({ method: "POST", body: { verified: vc.body.verified, track: "python", level: "advanced" } }, py);
   assert.strictEqual(py.code, 200); assert.strictEqual(py.body.level, null, "Python ignores levels");
+  const and = res(); await start({ method: "POST", body: { verified: vc.body.verified, track: "android" } }, and);
+  assert.strictEqual(and.code, 200); assert.strictEqual(and.body.title, "Android/Kotlin Embedded Developer (Mid-level)"); assert.strictEqual(and.body.level, null);
+  assert.ok(!/"a":|"keys"|"model"|"why"/.test(JSON.stringify(and.body.paper)));
+  const andSub = res(); await submit({ method: "POST", body: { token: and.body.token, answers: and.body.paper.map(q => q.type === "mcq" ? 0 : "binder thread; jni; test") } }, andSub);
+  assert.strictEqual(andSub.code, 200); assert.ok(andSub.body.emailed);
+  assert.ok(sent.body.subject.startsWith("Android/Kotlin Embedded Developer (Mid-level) test: Test Candidate"), sent.body.subject);
+  assert.strictEqual(require("../lib/receipt").open(andSub.body.receipt).track, "android");
   const cpp = res(); await start({ method: "POST", body: { verified: vc.body.verified, track: "cpp", level: "intermediate" } }, cpp);
   assert.strictEqual(cpp.code, 200); assert.strictEqual(cpp.body.title, "C++ Developer"); assert.strictEqual(cpp.body.levelLabel, "Intermediate");
   assert.strictEqual(cpp.body.paper.length, 20);
@@ -193,7 +215,7 @@ const res = () => { const r = { code: 0, body: null, headers: {} }; r.status = c
   const r4c = res(); await start({ method: "POST", body: { name: "Test Candidate", track: "cpp", level: "advanced" } }, r4c);
   assert.strictEqual(r4c.code, 200); assert.strictEqual(r4c.body.level, "advanced");
   const cfg = res(); await require("../api/config")({ method: "GET" }, cfg);
-  assert.strictEqual(cfg.body.emailVerification, false); assert.strictEqual(cfg.body.assessments.length, 2);
+  assert.strictEqual(cfg.body.emailVerification, false); assert.strictEqual(cfg.body.assessments.length, 3);
   delete process.env.EMAIL_VERIFICATION;
 
   // Email existence checks run before any code is sent.
@@ -260,6 +282,6 @@ const res = () => { const r = { code: 0, body: null, headers: {} }; r.status = c
   process.env.TOKEN_SECRET = "local-test-secret-1234567890";
   delete process.env.ADMIN_PASSWORD;
 
-  console.log("OK  1000 Python papers and 3x1000 C++ papers (beginner/intermediate/advanced mix) valid, assessment choice signed into the token, mid-test switching keeps the start time, no answers leaked, email verification enforced, email existence checks, tamper rejected, result recovery");
+  console.log("OK  1000 Python papers, 1000 Android/Kotlin papers and 3x1000 C++ papers (beginner/intermediate/advanced mix) valid, assessment choice signed into the token, mid-test switching keeps the start time, no answers leaked, email verification enforced, email existence checks, tamper rejected, result recovery");
   console.log("Email subject:", sent.body.subject);
 })().catch(e => { console.error(e); process.exit(1); });
