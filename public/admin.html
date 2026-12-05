@@ -179,8 +179,7 @@ function showSchedule(j){
   $("enabled").checked=!!j.enabled;
   const notes=[];
   if(j.error) notes.push(`<div class="note bad"><b>The schedule in use has a problem, so nobody can start the test:</b> ${esc(j.error)}</div>`);
-  if(!j.storage) notes.push(`<div class="note"><b>Read-only:</b> saving needs storage. In Vercel, open the project's <b>Storage</b> tab (or the Marketplace), add <b>Upstash for Redis</b> (free) and connect it to this project, then redeploy. ${j.source==="env"?"The slots below come from the <code>EXAM_SCHEDULE</code> environment variable.":""}</div>`);
-  else if(j.source==="env") notes.push(`<div class="note">These slots come from the <code>EXAM_SCHEDULE</code> environment variable. Once you save here, the saved schedule is used instead and <code>EXAM_SCHEDULE</code> is ignored.</div>`);
+  if(!j.storage) notes.push(`<div class="note"><b>Read-only:</b> saving needs storage. In Vercel, open the project's <b>Storage</b> tab (or the Marketplace), add <b>Upstash for Redis</b> (free) and connect it to this project, then redeploy. Until then, the schedule is off and anyone who verifies their email can take the test.</div>`);
   $("schedNotes").innerHTML=notes.join("");
   ["enabled","addSlot","saveBtn","revertBtn"].forEach(id=>$(id).disabled=!editable);
   renderSlots();updateSaveState();
@@ -267,7 +266,7 @@ function markDirty(){dirty=true;$("schedMsg").textContent="";updateSaveState()}
 function updateSaveState(){
   updateHelp();
   const total=new Set(slots.flatMap(s=>parseEmails(s.emails))).size;
-  const saved=loaded&&loaded.updatedAt?"Last saved "+new Date(loaded.updatedAt).toLocaleString("en-GB",{timeZone:TZ,dateStyle:"medium",timeStyle:"short"})+" (Sri Lanka time)":(loaded&&loaded.source==="env"?"Not saved here yet":"");
+  const saved=loaded&&loaded.updatedAt?"Last saved "+new Date(loaded.updatedAt).toLocaleString("en-GB",{timeZone:TZ,dateStyle:"medium",timeStyle:"short"})+" (Sri Lanka time)":"Not saved yet.";
   $("saveState").textContent=`${slots.length} slot${slots.length===1?"":"s"}, ${total} address${total===1?"":"es"}. `+(dirty?"Unsaved changes.":saved);
 }
 window.addEventListener("beforeunload",e=>{if(dirty){e.preventDefault();e.returnValue=""}});

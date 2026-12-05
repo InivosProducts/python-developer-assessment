@@ -1,5 +1,5 @@
 // GET /api/config  ->  public settings the candidate page needs before the test starts:
-// whether email verification is on, whether the exam schedule (EXAM_SCHEDULE) is on, and the assessments (and C++ levels) a candidate can choose.
+// whether email verification is on, whether the exam schedule is on, and the assessments (and C++ levels) a candidate can choose.
 const { isEnabled } = require("../lib/verify-email");
 const { trackList } = require("../lib/paper");
 const schedule = require("../lib/schedule");

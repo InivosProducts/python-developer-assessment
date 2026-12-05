@@ -1,8 +1,8 @@
-// Exam schedule tests (lib/schedule.js, api/schedule.js, EXAM_SCHEDULE and the admin editor's storage).
+// Exam schedule tests (lib/schedule.js, api/schedule.js and the storage the admin page saves the schedule in).
 // Runs without the real question banks or TOKEN_SECRET: the banks, Mailgun, DNS and Upstash Redis are stubbed.
 process.env.TOKEN_SECRET = "schedule-test-secret-1234567890";
 process.env.MAILGUN_API_KEY = "x"; process.env.MAILGUN_DOMAIN = "example.mailgun.org"; process.env.RESULTS_TO = "test@example.com";
-delete process.env.EMAIL_VERIFICATION; delete process.env.MAILGUN_VALIDATION; delete process.env.EXAM_SCHEDULE;
+delete process.env.EMAIL_VERIFICATION; delete process.env.MAILGUN_VALIDATION;
 delete process.env.KV_REST_API_URL; delete process.env.KV_REST_API_TOKEN; delete process.env.UPSTASH_REDIS_REST_URL; delete process.env.UPSTASH_REDIS_REST_TOKEN;
 const assert = require("assert");
 const schedule = require("../lib/schedule");
@@ -44,26 +44,34 @@ assert.strictEqual(at("2027-01-01 00:15"), Date.parse("2026-12-31T18:45:00Z"));
 for (const bad of ["", "2026-12-10", "2026-12-10 9:00", "2026-13-01 09:00", "2026-02-30 09:00", "2026-12-10 24:00", "10/12/2026 09:00"]) assert.ok(Number.isNaN(at(bad)), bad);
 assert.strictEqual(schedule.fmt(at("2026-12-10 09:00")), "Thu 10 Dec 2026, 09:00 (Sri Lanka time)");
 
-// Parsing and validation.
-assert.match(schedule.parse("{").error, /not valid JSON/);
-assert.match(schedule.parse("{}").error, /JSON array/);
-assert.match(schedule.parse('[{"start":"2026-12-10 12:00","end":"2026-12-10 09:00","emails":["a@x.com"]}]').error, /after/);
-assert.match(schedule.parse('[{"start":"2026-12-10","end":"2026-12-10 09:00","emails":["a@x.com"]}]').error, /slot 1: the start must be/);
-assert.match(schedule.parse('[{"start":"2026-12-10 09:00","end":"2026-12-10 12:00","emails":["not-an-email"]}]').error, /"not-an-email" is not a valid email/);
-assert.match(schedule.parse('[{"start":"2026-12-10 09:00","end":"2026-12-10 12:00","emails":[]}]').error, /at least one email/);
+// Validation.
+const P = (slot) => schedule.parseSlots([slot]);
+assert.match(schedule.parseSlots({}).error, /must be a list/);
+assert.match(P(null).error, /must be an object/);
+assert.match(P({ start: "2026-12-10 12:00", end: "2026-12-10 09:00", emails: ["a@x.com"] }).error, /after/);
+assert.match(P({ start: "2026-12-10", end: "2026-12-10 09:00", emails: ["a@x.com"] }).error, /^Slot 1: the start must be/);
+assert.match(P({ start: "2026-12-10 09:00", end: "2026-12-10 12:00", emails: ["not-an-email"] }).error, /"not-an-email" is not a valid email/);
+assert.match(P({ start: "2026-12-10 09:00", end: "2026-12-10 12:00", emails: [] }).error, /at least one email/);
 assert.match(schedule.parseSlots([{ label: "Batch 2", start: "2026-12-10 09:00", end: "2026-12-10 08:00", emails: ["a@x.com"] }]).error, /^Slot 1 \(Batch 2\): the end must be after the start/);
 // Normalised for storage: "T" accepted, addresses lower-cased, de-duplicated, and may be pasted as one block of text.
 assert.deepStrictEqual(schedule.parseSlots([{ label: " B1 ", start: "2026-12-10T09:00", end: "2026-12-10 12:00", emails: "A@x.com, b@x.com\nb@x.com;c@x.com" }]).slots,
   [{ label: "B1", start: "2026-12-10 09:00", end: "2026-12-10 12:00", emails: ["a@x.com", "b@x.com", "c@x.com"] }]);
 assert.strictEqual(schedule.toLocal(at("2027-01-01 00:15")), "2027-01-01 00:15");
-assert.ok(schedule.parse('[{"start":"2026-12-10 09:00","end":"2026-12-10 12:00","emails":"one@x.com"}]').slots, "a single address string is fine");
+assert.ok(P({ start: "2026-12-10 09:00", end: "2026-12-10 12:00", emails: "one@x.com" }).slots, "a single address string is fine");
+
+// Puts a schedule straight into the (fake) storage, as the admin page would have saved it.
+const seed = (slots, enabled = true) => kv.set("pda:schedule", JSON.stringify({ enabled, slots, updatedAt: 1 }));
+const useStorage = (on) => { if (on) { process.env.KV_REST_API_URL = "https://kv.example.com/"; process.env.KV_REST_API_TOKEN = "kv-token"; } else { delete process.env.KV_REST_API_URL; delete process.env.KV_REST_API_TOKEN; } };
 
 (async () => {
-// Off when unset: everyone allowed.
+// Off without storage, and with storage but nothing saved yet: everyone allowed.
+assert.strictEqual(await schedule.isEnabled(), false);
+assert.deepStrictEqual(await schedule.checkAccess("anyone@example.com"), { ok: true });
+useStorage(true);
 assert.strictEqual(await schedule.isEnabled(), false);
 assert.deepStrictEqual(await schedule.checkAccess("anyone@example.com"), { ok: true });
 
-process.env.EXAM_SCHEDULE = JSON.stringify([
+seed([
   { start: "2026-12-10 09:00", end: "2026-12-10 12:00", emails: ["Alice@Example.com", "bob@example.com"] },
   { start: "2026-12-11 14:00", end: "2026-12-11 17:00", emails: ["bob@example.com"] },
 ]);
@@ -135,7 +143,7 @@ assert.match((await A("bob@example.com", "2026-12-11 18:00")).error, /ended on F
   delete process.env.EMAIL_VERIFICATION;
 
   // A broken schedule fails closed.
-  process.env.EXAM_SCHEDULE = "[{oops";
+  seed([{ start: "oops", end: "2026-12-10 12:00", emails: ["alice@example.com"] }]);
   const errLog = console.error; console.error = () => {};
   r = await withNow(inSlot, () => call(verifyEmail, { name: "Alice", email: "alice@example.com" }));
   console.error = errLog;
@@ -154,34 +162,34 @@ assert.match((await A("bob@example.com", "2026-12-11 18:00")).error, /ended on F
   assert.ok(!buildEmail({ ...base, slot: undefined, finishedAt: at("2026-12-10 12:30") }).text.includes("Time slot"));
 
   // Schedule editor (/api/schedule, admin password) and the schedule saved in storage.
-  process.env.EXAM_SCHEDULE = JSON.stringify([{ start: "2026-12-10 09:00", end: "2026-12-10 12:00", emails: ["alice@example.com"] }]);
+  useStorage(false); kv.clear();
   const api = require("../api/schedule");
   const quiet = async (fn) => { const w = console.warn; console.warn = () => {}; try { return await fn(); } finally { console.warn = w; } };
   assert.strictEqual((await call(api, { password: "x", action: "get" })).code, 503, "off without ADMIN_PASSWORD");
   process.env.ADMIN_PASSWORD = "correct-horse-battery";
   assert.strictEqual((await quiet(() => call(api, { password: "wrong", action: "get" }))).code, 401);
   const PW = "correct-horse-battery";
-  // No storage: shows the EXAM_SCHEDULE slots, saving explains what to set up.
+  // No storage: the schedule is off, and saving explains what to set up.
   let g = await call(api, { password: PW, action: "get" });
-  assert.strictEqual(g.code, 200); assert.strictEqual(g.body.source, "env"); assert.strictEqual(g.body.storage, false); assert.strictEqual(g.body.enabled, true);
-  assert.deepStrictEqual(g.body.slots, [{ start: "2026-12-10 09:00", end: "2026-12-10 12:00", emails: ["alice@example.com"] }]);
+  assert.strictEqual(g.code, 200); assert.strictEqual(g.body.source, "none"); assert.strictEqual(g.body.storage, false); assert.strictEqual(g.body.enabled, false);
+  assert.deepStrictEqual(g.body.slots, []);
   r = await call(api, { password: PW, action: "save", enabled: true, slots: [], updatedAt: null });
   assert.strictEqual(r.code, 503); assert.match(r.body.error, /Upstash/);
 
-  // With storage: nothing saved yet, so EXAM_SCHEDULE still applies.
-  process.env.KV_REST_API_URL = "https://kv.example.com/"; process.env.KV_REST_API_TOKEN = "kv-token";
+  // With storage but nothing saved yet: still off.
+  useStorage(true);
   g = await call(api, { password: PW, action: "get" });
-  assert.strictEqual(g.body.source, "env"); assert.strictEqual(g.body.storage, true); assert.strictEqual(g.body.updatedAt, null);
+  assert.strictEqual(g.body.source, "none"); assert.strictEqual(g.body.enabled, false); assert.strictEqual(g.body.storage, true); assert.strictEqual(g.body.updatedAt, null);
   // Invalid slots are refused with the slot named.
   r = await call(api, { password: PW, action: "save", enabled: true, updatedAt: null, slots: [{ label: "Batch 1", start: "2026-12-10 09:00", end: "2026-12-10 08:00", emails: "dan@example.com" }] });
   assert.strictEqual(r.code, 400); assert.match(r.body.error, /Slot 1 \(Batch 1\): the end must be after the start/); assert.strictEqual(kv.size, 0);
-  // Save: the saved schedule replaces EXAM_SCHEDULE.
+  // Save: the schedule applies at once.
   const slotsB = [{ label: "Batch 1", start: "2026-12-10T13:00", end: "2026-12-10T15:00", emails: "Dan@example.com\nerin@example.com" }];
   r = await call(api, { password: PW, action: "save", enabled: true, updatedAt: null, slots: slotsB });
   assert.strictEqual(r.code, 200); assert.strictEqual(r.body.source, "store"); assert.ok(r.body.updatedAt);
   assert.deepStrictEqual(r.body.slots, [{ label: "Batch 1", start: "2026-12-10 13:00", end: "2026-12-10 15:00", emails: ["dan@example.com", "erin@example.com"] }]);
   const v1 = r.body.updatedAt;
-  assert.strictEqual((await A("alice@example.com", "2026-12-10 10:00")).reason, "not-listed", "EXAM_SCHEDULE no longer applies");
+  assert.strictEqual((await A("alice@example.com", "2026-12-10 10:00")).reason, "not-listed", "only saved slots apply");
   assert.strictEqual((await A("dan@example.com", "2026-12-10 13:30")).ok, true);
   // The candidate flow reads the saved schedule.
   sent = null;
@@ -214,7 +222,7 @@ assert.match((await A("bob@example.com", "2026-12-11 18:00")).error, /ended on F
   kv.set("pda:schedule", JSON.stringify({ enabled: true, slots: [{ start: "bad", end: "2026-12-10 12:00", emails: ["a@x.com"] }], updatedAt: 1 }));
   assert.strictEqual((await A("a@x.com", "2026-12-10 10:00")).reason, "config");
   console.error = errLog2;
-  delete process.env.KV_REST_API_URL; delete process.env.KV_REST_API_TOKEN; delete process.env.ADMIN_PASSWORD;
+  useStorage(false); delete process.env.ADMIN_PASSWORD;
 
   console.log("Schedule tests passed.");
 })().catch((e) => { console.error(e); process.exit(1); });

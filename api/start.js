@@ -4,7 +4,7 @@
 //   ->  { token, paper, startedAt, name, email, track, level, title }
 // track is "python" (default) or "cpp"; level ("beginner" | "intermediate" | "advanced") is required for C++ only.
 // The token is HMAC-signed and carries the candidate name, verified email, assessment, level, paper seed and
-// server start time, so none of them can be changed by the browser. When EXAM_SCHEDULE is set (lib/schedule.js), the
+// server start time, so none of them can be changed by the browser. When the exam schedule is on (lib/schedule.js), the
 // email must be listed and the test must start inside its time slot; the slot is signed into the token as well.
 const crypto = require("crypto");
 const { buildPaper, publicPaper, sign, normaliseChoice, TRACKS, LEVEL_LABELS } = require("../lib/paper");
@@ -19,7 +19,7 @@ module.exports = async (req, res) => {
     let name, email = null;
     // The exam schedule is checked by email address, so it needs email verification.
     if ((await schedule.isEnabled()) && !isEnabled()) {
-      console.error("EXAM SCHEDULE NEEDS EMAIL VERIFICATION: EXAM_SCHEDULE is set but EMAIL_VERIFICATION=off");
+      console.error("EXAM SCHEDULE NEEDS EMAIL VERIFICATION: the exam schedule is on but EMAIL_VERIFICATION=off");
       return res.status(503).json({ error: "The assessment schedule is not set up correctly. Please contact the hiring team." });
     }
     if (isEnabled()) {
