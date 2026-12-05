@@ -52,6 +52,15 @@ ul.plain{margin:6px 0 0;padding-left:18px}
 .choice b{display:block} .choice small{color:var(--mute);display:block;margin-top:2px}
 .levels{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:0 0 14px}
 fieldset{border:0;margin:0;padding:0;min-width:0} legend{font-weight:600;margin:0 0 8px;padding:0}
+.clock{font-size:1.05rem;padding:4px 12px;border-radius:8px;background:var(--acc-soft);color:var(--acc);white-space:nowrap}
+.clock.warn{background:var(--warn-soft);color:var(--warn)} .clock.over{background:var(--bad-soft);color:var(--bad)}
+.clock small{font-weight:600;margin-right:6px}
+.nav{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:0 0 14px}
+.qmap{display:flex;flex-wrap:wrap;gap:6px}
+.qmap button{width:38px;height:34px;padding:0;font-size:.85rem}
+.qmap button.done{background:var(--ok-soft);border-color:var(--ok);color:var(--ok)}
+.qmap button.cur{outline:2px solid var(--acc);outline-offset:1px;font-weight:700}
+.assigned{padding:12px 14px;border:1px solid var(--acc);border-radius:10px;background:var(--acc-soft);margin:0 0 14px}
 </style>
 </head>
 <body>
@@ -59,13 +68,14 @@ fieldset{border:0;margin:0;padding:0;min-width:0} legend{font-weight:600;margin:
 
 <section id="start">
   <h1>Inivos Developer Assessment</h1>
-  <p class="sub">Inivos Global · a 20-question technical test. You'll choose your assessment (Python Developer, C++ Developer or Android/Kotlin Embedded Developer) before the test starts.</p>
+  <p class="sub">Inivos Global · a 20-question technical test for Python Developer, C++ Developer or Android/Kotlin Embedded Developer roles.</p>
   <div class="card">
     <h2>Before you begin</h2>
     <ul class="plain">
       <li><b>14 multiple-choice</b> questions (1 point each) and <b>6 free-text</b> questions (up to 2 points each).</li>
-      <li>The timer starts when the test opens. Your name, email, score and time taken are sent to the hiring team when you submit.</li>
-      <li>Answer in your own words. Please don't refresh or close the page during the test, or your answers will be lost.</li>
+      <li><b>Time limit:</b> Python 30 minutes, Android/Kotlin 45 minutes, C++ 30, 45 or 60 minutes (Beginner, Intermediate, Advanced). A countdown shows the time left. When it reaches zero you get <b>5 extra minutes</b>, then your answers are submitted automatically.</li>
+      <li>Questions are shown <b>one at a time</b>; you can go back and change an answer until you submit. Your answers are saved in this browser as you go, so if the page is refreshed you can carry on.</li>
+      <li>Answer in your own words. Your name, email, score and time taken are sent to the hiring team when you submit.</li>
     </ul>
   </div>
   <div class="card">
@@ -90,7 +100,8 @@ fieldset{border:0;margin:0;padding:0;min-width:0} legend{font-weight:600;margin:
     </form>
     <form id="chooseForm" class="hidden">
       <p style="margin:0 0 12px" id="chooseHello"></p>
-      <fieldset>
+      <div class="assigned hidden" id="assignedBox"></div>
+      <fieldset id="trackBox">
         <legend>Choose your assessment</legend>
         <div class="choices" id="trackList"></div>
       </fieldset>
@@ -111,11 +122,24 @@ fieldset{border:0;margin:0;padding:0;min-width:0} legend{font-weight:600;margin:
 <section id="test" class="hidden">
   <div class="sticky">
     <div class="row" style="justify-content:space-between">
-      <div><strong id="who"></strong> · <span id="whichTest"></span> · <span class="timer" id="timer">0:00</span><span id="slotEnd" class="hidden" style="font-size:.85rem;color:var(--mute)"></span> <button type="button" id="switchBtn" class="small">Change assessment</button></div>
-      <div class="row" style="flex:1;max-width:340px"><div class="bar"><i id="prog"></i></div><span id="progTxt" style="font-size:.85rem;color:var(--mute)"></span></div>
+      <div><strong id="who"></strong> · <span id="whichTest"></span> <button type="button" id="switchBtn" class="small">Change assessment</button></div>
+      <div class="clock" id="clock" role="timer" aria-live="off"><small id="clockLabel">Time left</small><span class="timer" id="timer">--:--</span></div>
     </div>
+    <div class="row" style="margin-top:8px"><div class="bar"><i id="prog"></i></div><span id="progTxt" style="font-size:.85rem;color:var(--mute)"></span></div>
+    <div class="note hidden" id="graceNote" role="alert" style="margin:8px 0 0"><b>Time is up.</b> You have 5 extra minutes to finish. Your answers will be submitted automatically when they run out.</div>
+    <div class="note hidden" id="saveWarn" style="margin:8px 0 0">This browser isn't letting the page save your answers, so please don't refresh or close it until you submit.</div>
   </div>
-  <div id="qs"></div>
+  <div class="note hidden" id="resumed" style="margin:0 0 14px">Welcome back. Your test and answers were restored; the countdown kept running while you were away.</div>
+  <div id="qcard"></div>
+  <div class="nav">
+    <button type="button" id="prevBtn">← Previous</button>
+    <span id="qPos" style="color:var(--mute);font-size:.9rem"></span>
+    <button type="button" class="primary" id="nextBtn">Next →</button>
+  </div>
+  <div class="card">
+    <div style="font-size:.85rem;color:var(--mute);margin:0 0 8px">Go to a question (green = answered)</div>
+    <div class="qmap" id="qmap"></div>
+  </div>
   <button class="primary" id="submitBtn">Submit test</button>
   <div class="err" id="submitErr"></div>
 </section>
@@ -153,8 +177,11 @@ fieldset{border:0;margin:0;padding:0;min-width:0} legend{font-weight:600;margin:
 </div>
 <script>
 const $=id=>document.getElementById(id);
-const esc=s=>String(s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
-let token="",paper=[],answers=[],startedAt=0,tick=null,name="",testTitle="Developer";
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const TZ="Asia/Colombo",SESSION_KEY="pda-test-session-v1";
+// The test in progress. Kept in localStorage after every change, so a refresh or a closed tab can carry on.
+let T=null; // { token, paper, answers, idx, deadline, grace, skew, startedAt, name, title, levelLabel, track, level, scheduled }
+let name="";
 
 function show(id){["start","test","done"].forEach(s=>$(s).classList.toggle("hidden",s!==id))}
 
@@ -164,39 +191,41 @@ async function post(url,data){
   if(!r.ok) throw Object.assign(new Error(j.error||"Something went wrong ("+r.status+")."),{data:j});
   return j;
 }
+const lkTime=t=>new Date(t).toLocaleString("en-GB",{timeZone:TZ,weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+const lkClock=t=>new Date(t).toLocaleTimeString("en-GB",{timeZone:TZ,hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
 
-let verifyOn=false,challenge="",email="",verified="",assessments=[],tz="Asia/Colombo";
+let verifyOn=false,challenge="",email="",verified="",assessments=[],assigned=null;
 fetch("/api/config").then(r=>r.json()).then(c=>{
   verifyOn=!!c.emailVerification;assessments=c.assessments||[];
   $("email").classList.toggle("hidden",!verifyOn);$("email").required=verifyOn;
-  $("emailHint").classList.toggle("hidden",!verifyOn);tz=c.timezone||tz;
+  $("emailHint").classList.toggle("hidden",!verifyOn);
   // Exam schedule: only invited addresses can take the test, during their time slot.
   if(verifyOn&&c.scheduled) $("emailHint").textContent="Use the email address your invitation was sent to. We'll email you a 6-digit code to confirm it before the test starts. You can start the test only during your scheduled time slot (Sri Lanka time).";
   $("startBtn").textContent=verifyOn?"Send code":"Continue";
 }).catch(()=>{});
 
-// Step after the email is verified (or the name entered, when verification is off): choose the assessment,
-// and a level for assessments that have levels (C++).
+// ---- Choosing the assessment (or showing the one the hiring team assigned) ----
 const LEVEL_HELP={beginner:"Mostly beginner questions (60%), with some intermediate and advanced.",intermediate:"Mostly intermediate questions (60%), with some beginner and advanced.",advanced:"Mostly advanced questions (60%), with some beginner and intermediate."};
+const mins=m=>m?` · ${m} minutes`:"";
 // Renders the assessment cards (and level cards for assessments with levels) into a picker.
 // ids: { tracks, levelBox, levels, err }; radio names are prefixed so two pickers can share the page.
 function makePicker(ids,prefix,current){
-  const T=$(ids.tracks),LB=$(ids.levelBox),L=$(ids.levels),clearErr=()=>{$(ids.err).textContent=""};
+  const T_=$(ids.tracks),LB=$(ids.levelBox),L=$(ids.levels),clearErr=()=>{$(ids.err).textContent=""};
   const sel=(box,el)=>box.querySelectorAll(".choice").forEach(c=>c.classList.toggle("sel",c.contains(el)));
   function showLevels(a,lv){
     LB.classList.toggle("hidden",!(a&&a.levels));
-    L.innerHTML=a&&a.levels?a.levels.map(l=>`<label class="choice"><input type="radio" name="${prefix}level" value="${esc(l.id)}"${l.id===lv?" checked":""}><span><b>${esc(l.label)}</b><small>${esc(LEVEL_HELP[l.id]||"")}</small></span></label>`).join(""):"";
+    L.innerHTML=a&&a.levels?a.levels.map(l=>`<label class="choice"><input type="radio" name="${prefix}level" value="${esc(l.id)}"${l.id===lv?" checked":""}><span><b>${esc(l.label)}${esc(mins(l.minutes))}</b><small>${esc(LEVEL_HELP[l.id]||"")}</small></span></label>`).join(""):"";
     L.querySelectorAll("input").forEach(x=>{if(x.checked)sel(L,x);x.addEventListener("change",()=>{clearErr();sel(L,x)})});
   }
-  T.innerHTML=assessments.map(a=>`<label class="choice"><input type="radio" name="${prefix}track" value="${esc(a.id)}"${current&&a.id===current.track?" checked":""}><span><b>${esc(a.title)} Assessment</b><small>${esc(a.blurb||"")}</small></span></label>`).join("");
-  T.querySelectorAll("input").forEach(el=>{
-    if(el.checked){sel(T,el);showLevels(assessments.find(x=>x.id===el.value),current&&current.level)}
-    el.addEventListener("change",()=>{sel(T,el);showLevels(assessments.find(x=>x.id===el.value));clearErr()});
+  T_.innerHTML=assessments.map(a=>`<label class="choice"><input type="radio" name="${prefix}track" value="${esc(a.id)}"${current&&a.id===current.track?" checked":""}><span><b>${esc(a.title)} Assessment${esc(mins(a.minutes))}</b><small>${esc(a.blurb||"")}</small></span></label>`).join("");
+  T_.querySelectorAll("input").forEach(el=>{
+    if(el.checked){sel(T_,el);showLevels(assessments.find(x=>x.id===el.value),current&&current.level)}
+    el.addEventListener("change",()=>{sel(T_,el);showLevels(assessments.find(x=>x.id===el.value));clearErr()});
   });
   if(!current) showLevels(null);
   // Returns { track, level } or null after showing what's missing.
   return ()=>{
-    const t=T.querySelector("input:checked"),l=L.querySelector("input:checked");
+    const t=T_.querySelector("input:checked"),l=L.querySelector("input:checked");
     const a=t&&assessments.find(x=>x.id===t.value);
     if(!a){$(ids.err).textContent="Please choose an assessment.";return null}
     if(a.levels&&!l){$(ids.err).textContent="Please choose your level.";return null}
@@ -204,11 +233,22 @@ function makePicker(ids,prefix,current){
   };
 }
 let startPick=null;
-function showChoose(list){
+function showChoose(list,given){
   if(list&&list.length) assessments=list;
+  assigned=given||null;
   $("startForm").classList.add("hidden");$("codeForm").classList.add("hidden");$("suggest").classList.add("hidden");
   $("chooseHello").innerHTML=verifyOn?`Thanks, <b>${esc(name)}</b>. Your email <b>${esc(email)}</b> is verified.`:`Hello <b>${esc(name)}</b>.`;
-  startPick=makePicker({tracks:"trackList",levelBox:"levelBox",levels:"levelList",err:"startErr"},"");
+  $("trackBox").classList.toggle("hidden",!!assigned);$("levelBox").classList.add("hidden");
+  $("assignedBox").classList.toggle("hidden",!assigned);
+  if(assigned){
+    // Scheduled: the hiring team chose the assessment, and the countdown ends when the slot ends.
+    const left=Math.max(0,Math.round((assigned.end-Date.now())/60000));
+    $("assignedBox").innerHTML=`<b>Your assessment: ${esc(assigned.title)}${assigned.levelLabel?" ("+esc(assigned.levelLabel)+")":""}</b><br>
+Time allowed: <b>${assigned.minutes} minutes</b>, in your slot from <b>${esc(lkTime(assigned.start))} to ${esc(lkClock(assigned.end))}</b> (Sri Lanka time).<br>
+<span style="font-size:.9rem">The countdown runs to the end of your slot${left<assigned.minutes?`, so you have about <b>${left} minute${left===1?"":"s"}</b> left`:""}. When it reaches zero you get 5 extra minutes.</span>`;
+    startPick=()=>({});
+  } else startPick=makePicker({tracks:"trackList",levelBox:"levelBox",levels:"levelList",err:"startErr"},"");
+  $("goBtn").textContent="Start test";
   $("chooseForm").classList.remove("hidden");$("startErr").textContent="";
 }
 $("chooseForm").addEventListener("submit",async e=>{
@@ -223,44 +263,95 @@ $("chooseForm").addEventListener("submit",async e=>{
   $("goBtn").disabled=false;
 });
 
-let current=null;
-function fmtClock(ms){const s=Math.max(0,Math.floor(ms/1000)),h=Math.floor(s/3600),m=Math.floor(s%3600/60);return (h?h+":"+String(m).padStart(2,"0"):m)+":"+String(s%60).padStart(2,"0")}
-// Shows a paper. On a switch the server keeps the original start time, and so does the timer here.
-function begin(j,keepTimer){
-  token=j.token;paper=j.paper;answers=new Array(paper.length).fill(null);name=j.name||name;
-  testTitle=j.title||testTitle;current={track:j.track,level:j.level};
-  $("who").textContent=name;$("whichTest").textContent=testTitle+(j.levelLabel?" ("+j.levelLabel+")":"");
-  // Scheduled exams: show when the slot closes (Sri Lanka time).
-  const se=$("slotEnd");se.classList.toggle("hidden",!j.slotEnd);
-  if(j.slotEnd) se.textContent=" · slot ends "+new Date(j.slotEnd).toLocaleTimeString("en-GB",{timeZone:tz,hour:"2-digit",minute:"2-digit",hourCycle:"h23"})+" (Sri Lanka time)";
-  document.title=testTitle+" Assessment";render();show("test");window.scrollTo(0,0);
-  if(!keepTimer){
-    // First paper only: the timer starts now and keeps running through any later switch.
-    startedAt=Date.now();
-    clearInterval(tick);
-    tick=setInterval(()=>{$("timer").textContent=fmtClock(Date.now()-startedAt)},1000);
-    window.addEventListener("beforeunload",guard);
+// ---- The test: one question at a time, countdown, answers saved in this browser ----
+let tick=null,saveOk=true,submitting=false,retryTimer=null;
+function persist(){
+  if(!T) return;
+  try{localStorage.setItem(SESSION_KEY,JSON.stringify(T));saveOk=true}catch{saveOk=false}
+  $("saveWarn").classList.toggle("hidden",saveOk);
+}
+function clearSession(){try{localStorage.removeItem(SESSION_KEY)}catch{}}
+
+// Starts a paper from /api/start or /api/switch. On a switch the start time is kept (the server sends the new deadline).
+function begin(j){
+  T={token:j.token,paper:j.paper,answers:new Array(j.paper.length).fill(null),idx:0,deadline:j.deadline,grace:j.graceMs,
+     skew:(j.serverNow||Date.now())-Date.now(),startedAt:j.startedAt,name:j.name||name,title:j.title,levelLabel:j.levelLabel||null,
+     track:j.track,level:j.level||null,scheduled:!!j.scheduled};
+  persist();enterTest();
+}
+function enterTest(){
+  name=T.name;
+  $("who").textContent=T.name;$("whichTest").textContent=T.title+(T.levelLabel?" ("+T.levelLabel+")":"");
+  $("switchBtn").classList.toggle("hidden",T.scheduled);
+  document.title=T.title+" Assessment";
+  show("test");renderQ();window.scrollTo(0,0);
+  clearInterval(tick);tick=setInterval(clock,500);clock();
+}
+const now=()=>Date.now()+(T?T.skew:0);
+function fmtClock(ms){const s=Math.max(0,Math.ceil(ms/1000)),h=Math.floor(s/3600),m=Math.floor(s%3600/60);return (h?h+":"+String(m).padStart(2,"0"):m)+":"+String(s%60).padStart(2,"0")}
+function clock(){
+  if(!T) return;
+  const left=T.deadline-now(),extra=T.deadline+T.grace-now();
+  const c=$("clock");
+  if(left>0){
+    $("clockLabel").textContent="Time left";$("timer").textContent=fmtClock(left);
+    c.className="clock"+(left<=5*60000?" warn":"");$("graceNote").classList.add("hidden");
+  } else if(extra>0){
+    $("clockLabel").textContent="Extra time";$("timer").textContent=fmtClock(extra);
+    c.className="clock over";$("graceNote").classList.remove("hidden");
+  } else {
+    $("clockLabel").textContent="Time is up";$("timer").textContent="0:00";c.className="clock over";
+    submit(true);
   }
 }
 
-// Changing the assessment or level during the test: new questions, same running timer.
+const answered=a=>a!==null&&a!==undefined&&String(a).trim()!=="";
+function renderQ(){
+  const i=T.idx,q=T.paper[i],a=T.answers[i];
+  let h=`<div class="card"><div class="meta"><span class="tag ${q.type==="text"?"ft":""}">${q.type==="text"?"Free text · 2 pts":"Multiple choice · 1 pt"}</span><span class="tag mod">${esc(q.module)}</span></div>`;
+  h+=`<div class="q"><span class="qn">Q${i+1}.</span>${q.q}</div>`;
+  if(q.type==="mcq") q.options.forEach((o,k)=>{h+=`<label class="opt${a===k?" sel":""}"><input type="radio" name="q" value="${k}"${a===k?" checked":""}>${o.includes("\n")?`<span style="flex:1">${String.fromCharCode(65+k)}.<pre><code>${esc(o)}</code></pre></span>`:`<span>${String.fromCharCode(65+k)}. ${esc(o)}</span>`}</label>`});
+  else h+=`<textarea id="ta" maxlength="5000" placeholder="Type your answer…">${esc(a||"")}</textarea>`;
+  $("qcard").innerHTML=h+"</div>";
+  $("qcard").querySelectorAll("input[type=radio]").forEach(el=>el.addEventListener("change",e=>{
+    T.answers[T.idx]=+e.target.value;persist();
+    $("qcard").querySelectorAll(".opt").forEach(o=>o.classList.toggle("sel",o.contains(e.target)));progress();
+  }));
+  const ta=$("ta");if(ta) ta.addEventListener("input",()=>{T.answers[T.idx]=ta.value;persist();progress()});
+  $("prevBtn").disabled=i===0;
+  $("nextBtn").textContent=i===T.paper.length-1?"Finish and submit":"Next →";
+  $("qPos").textContent=`Question ${i+1} of ${T.paper.length}`;
+  progress();
+}
+function go(i){if(!T||i<0||i>=T.paper.length)return;T.idx=i;persist();renderQ();$("test").scrollIntoView({block:"start"})}
+$("prevBtn").onclick=()=>go(T.idx-1);
+$("nextBtn").onclick=()=>T.idx===T.paper.length-1?$("submitBtn").click():go(T.idx+1);
+$("qmap").addEventListener("click",e=>{const n=e.target.dataset.q;if(n!==undefined)go(+n)});
+function progress(){
+  const n=T.answers.filter(answered).length;
+  $("prog").style.width=(n/T.paper.length*100)+"%";$("progTxt").textContent=`${n} / ${T.paper.length} answered`;
+  $("qmap").innerHTML=T.paper.map((_,k)=>`<button type="button" data-q="${k}" class="${answered(T.answers[k])?"done":""}${k===T.idx?" cur":""}" aria-label="Question ${k+1}${answered(T.answers[k])?", answered":""}">${k+1}</button>`).join("");
+}
+
+// Changing the assessment or level (only when the candidate chose it): new questions, same start time.
 let switchPick=null;
 $("switchBtn").onclick=()=>{
-  switchPick=makePicker({tracks:"swTrackList",levelBox:"swLevelBox",levels:"swLevelList",err:"swErr"},"sw",current);
-  const n=answers.filter(answered).length;
-  $("swWarn").textContent=(n?`Your ${n} answer${n>1?"s":""} so far will be cleared and `:"")+(n?"you":"You")+" will get a new set of questions. The timer keeps running from when you started, and the hiring team will see that you changed.";
+  switchPick=makePicker({tracks:"swTrackList",levelBox:"swLevelBox",levels:"swLevelList",err:"swErr"},"sw",{track:T.track,level:T.level});
+  const n=T.answers.filter(answered).length;
+  $("swWarn").textContent=(n?`Your ${n} answer${n>1?"s":""} so far will be cleared and `:"")+(n?"you":"You")+" will get a new set of questions. The time limit becomes the new assessment's, counted from when you started, and the hiring team will see that you changed.";
   $("swErr").textContent="";$("switchModal").classList.remove("hidden");
 };
 $("swNo").onclick=()=>$("switchModal").classList.add("hidden");
 $("swYes").onclick=async()=>{
   const pick=switchPick();if(!pick)return;
-  if(pick.track===current.track&&(pick.level||null)===(current.level||null)){$("swErr").textContent="That's the assessment you're already taking. Choose a different assessment or level.";return}
+  if(pick.track===T.track&&(pick.level||null)===(T.level||null)){$("swErr").textContent="That's the assessment you're already taking. Choose a different assessment or level.";return}
   $("swYes").disabled=true;$("swErr").textContent="";
-  try{begin(await post("/api/switch",{token,...pick}),true);$("switchModal").classList.add("hidden")}
+  try{begin(await post("/api/switch",{token:T.token,...pick}));$("switchModal").classList.add("hidden")}
   catch(err){$("swErr").textContent=err.message}
   $("swYes").disabled=false;
 };
 
+// ---- Email and code ----
 let skipTypo=false,typed="";
 async function sendCode(){
   $("suggest").classList.add("hidden");
@@ -268,7 +359,6 @@ async function sendCode(){
   challenge=j.challenge;email=j.email||email;$("sentTo").textContent=email;
   $("startForm").classList.add("hidden");$("codeForm").classList.remove("hidden");$("code").value="";$("code").focus();
 }
-
 $("startForm").addEventListener("submit",async e=>{
   e.preventDefault();
   name=$("cand").value.trim();email=$("email").value.trim();
@@ -281,7 +371,6 @@ $("startForm").addEventListener("submit",async e=>{
   catch(err){showSendError(err)}
   $("startBtn").disabled=false;
 });
-
 // The server rejects addresses that can't receive mail, and may suggest a correction for typos.
 function showSendError(err){
   const d=err.data||{};
@@ -294,13 +383,12 @@ function showSendError(err){
 }
 $("useSuggest").onclick=()=>{$("email").value=$("useSuggest").dataset.v;$("suggest").classList.add("hidden");$("startForm").requestSubmit()};
 $("keepMine").onclick=()=>{skipTypo=true;$("suggest").classList.add("hidden");$("startForm").requestSubmit()};
-
 $("codeForm").addEventListener("submit",async e=>{
   e.preventDefault();
   const code=$("code").value.replace(/\D/g,"");
   if(code.length!==6){$("startErr").textContent="Please enter the 6-digit code from the email.";return}
   $("codeBtn").disabled=true;$("startErr").textContent="";
-  try{const j=await post("/api/verify-code",{challenge,code});verified=j.verified;email=j.email||email;name=j.name||name;showChoose(j.assessments)}
+  try{const j=await post("/api/verify-code",{challenge,code});verified=j.verified;email=j.email||email;name=j.name||name;showChoose(j.assessments,j.assigned)}
   catch(err){$("startErr").textContent=err.message}
   $("codeBtn").disabled=false;
 });
@@ -312,56 +400,58 @@ $("resendBtn").onclick=async()=>{
 };
 $("changeBtn").onclick=()=>{challenge="";$("codeForm").classList.add("hidden");$("startForm").classList.remove("hidden");$("startErr").textContent="";$("email").focus()};
 
-function guard(e){e.preventDefault();e.returnValue=""}
-
-function render(){
-  const box=$("qs");box.innerHTML="";
-  paper.forEach((q,i)=>{
-    const c=document.createElement("div");c.className="card";
-    let h=`<div class="meta"><span class="tag ${q.type==="text"?"ft":""}">${q.type==="text"?"Free text · 2 pts":"Multiple choice · 1 pt"}</span><span class="tag mod">${esc(q.module)}</span></div>`;
-    h+=`<div class="q"><span class="qn">Q${i+1}.</span>${q.q}</div>`;
-    if(q.type==="mcq") q.options.forEach((o,k)=>{h+=`<label class="opt"><input type="radio" name="q${i}" value="${k}">${o.includes("\n")?`<span style="flex:1">${String.fromCharCode(65+k)}.<pre><code>${esc(o)}</code></pre></span>`:`<span>${String.fromCharCode(65+k)}. ${esc(o)}</span>`}</label>`});
-    else h+=`<textarea data-q="${i}" maxlength="5000" placeholder="Type your answer…"></textarea>`;
-    c.innerHTML=h;box.appendChild(c);
-  });
-  box.querySelectorAll("input[type=radio]").forEach(el=>el.addEventListener("change",e=>{
-    answers[+e.target.name.slice(1)]=+e.target.value;
-    e.target.closest(".card").querySelectorAll(".opt").forEach(o=>o.classList.toggle("sel",o.contains(e.target)));progress();
-  }));
-  box.querySelectorAll("textarea").forEach(el=>el.addEventListener("input",e=>{answers[+e.target.dataset.q]=e.target.value;progress()}));
-  progress();
-}
-const answered=a=>a!==null&&a!==undefined&&String(a).trim()!=="";
-function progress(){const n=answers.filter(answered).length;$("prog").style.width=(n/paper.length*100)+"%";$("progTxt").textContent=`${n} / ${paper.length} answered`}
-
+// ---- Submitting (by the candidate, or automatically when the time and the extension run out) ----
 $("submitBtn").onclick=()=>{
-  const un=answers.filter(a=>!answered(a)).length;
+  const un=T.answers.filter(a=>!answered(a)).length;
   $("confirmTxt").textContent=un?`${un} question${un>1?"s are":" is"} unanswered and will score 0. You can't change your answers after submitting.`:"You can't change your answers after submitting.";
   $("confirm").classList.remove("hidden");
 };
 $("confNo").onclick=()=>$("confirm").classList.add("hidden");
-$("confYes").onclick=async()=>{
-  $("confirm").classList.add("hidden");$("submitBtn").disabled=true;$("submitErr").textContent="Submitting…";
+$("confYes").onclick=()=>{$("confirm").classList.add("hidden");submit(false)};
+async function submit(auto){
+  if(submitting||!T) return;
+  submitting=true;clearTimeout(retryTimer);
+  $("submitBtn").disabled=true;$("submitErr").textContent=auto?"Time is up. Submitting your answers…":"Submitting…";
+  if(auto){$("confirm").classList.add("hidden");$("switchModal").classList.add("hidden")}
   try{
-    const j=await post("/api/submit",{token,answers});
-    clearInterval(tick);window.removeEventListener("beforeunload",guard);
-    $("dName").textContent=name;$("dTime").textContent=j.duration;
+    const j=await post("/api/submit",{token:T.token,answers:T.answers,auto});
+    clearInterval(tick);clearSession();
+    $("dName").textContent=T.name;$("dTime").textContent=j.duration;
     $("dScore").innerHTML=j.total!==undefined?`<div class="score">${j.percent}%</div><p class="sub">${j.total} / ${j.max} points (free-text answers will be reviewed by a marker)</p>`:"";
     $("dMailWarn").classList.toggle("hidden",!!j.emailed);
     receipt=j.receipt||"";$("dReceipt").classList.toggle("hidden",!receipt);
-    show("done");window.scrollTo(0,0);
-  }catch(err){$("submitErr").textContent=err.message+" Your answers are still on this page; please try again.";$("submitBtn").disabled=false}
-};
+    show("done");window.scrollTo(0,0);T=null;
+  }catch(err){
+    // Answers stay saved in this browser. After the time is up, keep retrying.
+    $("submitErr").textContent=err.message+" Your answers are still saved in this browser; "+(auto?"trying again in 15 seconds.":"please try again.");
+    $("submitBtn").disabled=false;
+    if(auto) retryTimer=setTimeout(()=>{submitting=false;submit(true)},15000);
+  }
+  if(!auto||T===null) submitting=false;
+}
 let receipt="";
 $("dDownload").onclick=()=>{
   const day=new Date().toISOString().slice(0,10);
   const slug=name.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||"candidate";
-  const text=`${testTitle} Assessment: result file\nCandidate: ${name}\nSubmitted: ${new Date().toString()}\n\nThis file is encrypted. The hiring team can open it on the assessment's admin page.\n\n${receipt}\n`;
+  const title=document.title.replace(/ Assessment$/,"");
+  const text=`${title} Assessment: result file\nCandidate: ${name}\nSubmitted: ${new Date().toString()}\n\nThis file is encrypted. The hiring team can open it on the assessment's admin page.\n\n${receipt}\n`;
   const a=document.createElement("a");
   a.href=URL.createObjectURL(new Blob([text],{type:"text/plain"}));
   a.download=`assessment-result-${slug}-${day}.txt`;
   document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 };
+
+// ---- Carry on with a test saved in this browser (after a refresh or a closed tab) ----
+(function resume(){
+  let saved=null;
+  try{saved=JSON.parse(localStorage.getItem(SESSION_KEY)||"null")}catch{}
+  const ok=saved&&typeof saved.token==="string"&&Array.isArray(saved.paper)&&Array.isArray(saved.answers)&&saved.answers.length===saved.paper.length
+    &&Number.isFinite(saved.deadline)&&Number.isFinite(saved.grace)&&Date.now()-saved.startedAt<3*60*60*1000;
+  if(!ok){clearSession();return}
+  T={...saved,idx:Math.min(Math.max(0,saved.idx|0),saved.paper.length-1)};
+  $("resumed").classList.remove("hidden");
+  enterTest(); // the clock submits straight away if the time and the extension have already run out
+})();
 </script>
 </body>
 </html>

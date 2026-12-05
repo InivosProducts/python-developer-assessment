@@ -6,10 +6,12 @@ A rotating 20-question test (14 multiple-choice + 6 free-text) that candidates t
 - **C++:** standard C++ up to C++14, 8 modules (Fundamentals, STL, OOP & Generic Programming, Memory & RAII, Build/Tooling & Git, Standard Library & Errors, Testing & Debugging, Concurrency & Modern C++). The bank has 124 questions: 100 multiple-choice and 24 free-text, each tagged Beginner, Intermediate, Advanced or Expert. The candidate picks a level, and the paper is **60% their level and 20% each of the other two** (12 + 4 + 4 questions: multiple choice 10/2/2, free text 2/2/2). Expert questions stay in the bank but are never given. The level only changes the C++ paper; Python and Android/Kotlin have no levels.
 - **Android/Kotlin Embedded Developer (Mid-level):** for automotive Android roles (about 5 years' experience). 8 modules: Java & Kotlin; Android Platform & Automotive (AAOS: Binder/AIDL, VHAL, Car API, SELinux, power); Android Native, JNI & C++11/14; Embedded & Hardware-Software Interaction (CAN, signal decoding, real-time limits, drivers); Debugging & Troubleshooting (logcat, ANRs, tombstones, dumpsys, Perfetto); Testing, Validation & Verification (test techniques, mocking, CTS/VTS, HIL); Linux, Build & CI/CD (AOSP build, repo, Git, Gerrit, pipelines); Agile & Collaboration (Scrum, Kanban, SAFe). The bank has 87 questions: 71 multiple-choice and 16 free-text, all pitched at mid level, and papers are built the same way as Python.
 - Every candidate gets a different paper: 2–3 questions per module, with question and option order shuffled.
-- **Candidates can change the assessment or level during the test** ("Change assessment" next to the timer). They get a new set of questions and their earlier answers are cleared, but the timer is **not** reset: the original server start time is kept in the signed token. Each change is recorded and listed in the result email (when, from what, to what) and in the logs (`TEST SWITCHED`); only the final paper is graded. Up to 10 changes per test.
+- **Each assessment has a time limit:** Python 30 minutes, Android/Kotlin 45 minutes, C++ 30 / 45 / 60 minutes for Beginner / Intermediate / Advanced. The candidate sees a **countdown**. When it reaches zero they get **5 extra minutes**, and when those run out the page submits the test automatically. The deadline is signed into the test token, so the browser can't extend it; a submission that still arrives after the extension (for example, the page was closed) is graded but marked `[LATE]` in the result email.
+- **One question at a time**, with Previous / Next and a question map; candidates can go back and change answers until they submit. Answers are saved in the browser (localStorage) as they go, so a refresh or a closed tab carries on where it left off, with the countdown still running. The saved copy is deleted after a successful submit.
+- **Candidates can change the assessment or level during the test** ("Change assessment"), unless the hiring team scheduled their assessment. They get a new set of questions and their earlier answers are cleared, but the start time is kept in the signed token: the time limit becomes the new assessment's, counted from when they first started. Each change is recorded and listed in the result email (when, from what, to what) and in the logs (`TEST SWITCHED`); only the final paper is graded. Up to 10 changes per test.
 - **Grading happens on the server.** The browser never receives correct answers, explanations or marking keys.
-- **Time is measured on the server.** The start time sits inside an HMAC-signed token, so the candidate can't change it. Sessions expire after 3 hours.
-- **Optional exam schedule.** Only listed email addresses can take the test, and only during their time slot in Sri Lanka time (Asia/Colombo). Edit the slots on the admin page (`/admin.html`). See **Scheduling who can take the test, and when** below.
+- **Time is measured on the server.** The start time and deadline sit inside an HMAC-signed token, so the candidate can't change them. The countdown uses the server's clock, so a wrong clock on the candidate's computer doesn't matter. Sessions expire after 3 hours.
+- **Optional exam schedule.** Schedule each candidate individually on the admin page (`/admin.html`): their email, the assessment they take and the start of their slot, in Sri Lanka time (Asia/Colombo). The slot lasts as long as the assessment. See **Scheduling who can take the test, and when** below.
 - **Email is verified before the test starts.** The candidate enters their name and email, receives a 6-digit code, and enters it to begin. The verified email appears in the result email (and as its Reply-To).
 - **Wrong addresses are caught before any email is sent.** Common typos get a "Did you mean …?" prompt (`gmial.com`, `.con`), and the domain must exist and accept email (DNS check). An optional Mailgun mailbox check can also reject addresses that don't exist.
 - No database is needed for the test itself, and it runs on Vercel's free (Hobby) plan. The only npm dependency is `@vercel/blob`, used to save the exam schedule in a Vercel Blob store (also free on Hobby).
@@ -33,7 +35,7 @@ lib/bank-crypto.js  bank encryption (AES-256-GCM)
 scripts/bank.js  decrypt / encrypt / check / rekey the banks: `npm run bank:*`
 lib/paper.js     assessments and levels, paper builder, token signing, grading
 lib/verify-email.js  stateless code generation and checking
-lib/schedule.js      exam schedule: allowed email addresses and their time slots (Asia/Colombo)
+lib/schedule.js      exam schedule: one entry per candidate (email, assessment, slot start; Asia/Colombo)
 lib/store.js         Vercel Blob storage (private blobs): where the schedule edited on the admin page is saved
 lib/admin-auth.js    admin password check shared by api/admin.js and api/schedule.js
 lib/email-check.js   typo, domain (DNS) and optional Mailgun mailbox checks
@@ -128,7 +130,17 @@ The admin page has one password and no account lockout. Use a long random passwo
 
 ## Scheduling who can take the test, and when
 
-You can limit the test to invited candidates: each **slot** has a start, an end and a list of email addresses. A candidate can take the test only if their address is in a slot that is open right now. All times are **Sri Lanka time (Asia/Colombo, UTC+05:30)**, whatever time zone the server or your computer is in.
+You can limit the test to invited candidates. Each **entry** is one candidate: their email, the assessment they take, and when their slot starts. The slot lasts exactly as long as the assessment:
+
+| Assessment | Slot length |
+|---|---|
+| Python Developer | 30 minutes |
+| Android/Kotlin Embedded Developer | 45 minutes |
+| C++ Developer, Beginner | 30 minutes |
+| C++ Developer, Intermediate | 45 minutes |
+| C++ Developer, Advanced | 60 minutes |
+
+All times are **Sri Lanka time (Asia/Colombo, UTC+05:30)**, whatever time zone the server or your computer is in. The lengths are set in `lib/paper.js` (`DURATION_MIN`), and the 5-minute extension in `GRACE_MS`.
 
 The schedule is managed on the admin page. **One-time setup:**
 1. Set `ADMIN_PASSWORD` (see the environment variables above).
@@ -137,25 +149,26 @@ The schedule is managed on the admin page. **One-time setup:**
 
 Then open `https://<your-site>/admin.html`, sign in, and use the **Exam schedule** tab:
 
-- **+ Add slot**, then set the start and end (Sri Lanka time), an optional name (e.g. "Batch 1") and the email addresses: one per line, or paste a comma-separated list. Upper/lower case and duplicates don't matter.
-- Each slot shows whether it is **Upcoming**, **Open now** or **Ended**. Use **Duplicate** for a similar slot, **Find** to see which slot an address is in, and **Hide ended slots** to tidy the list.
-- **Only scheduled candidates can take the test** switches the schedule on or off without losing the slots. When it's off, anyone who verifies their email can take the test.
-- **Save schedule** applies it at once; no redeploy is needed. Problems are pointed out before saving (an end before its start, an invalid address, a slot with no addresses).
+- **+ Add candidate**, then enter the email, an optional name (for your reference), the assessment and the start date and time. The end time is shown for you.
+- Each entry shows whether its slot is **Upcoming**, **Open now** or **Ended**. **Duplicate** copies the assessment and time for another candidate. Use **Find** to look up an email or name, and **Hide ended slots** to tidy the list.
+- A candidate can have more than one entry (for a retake), but their slots can't overlap.
+- **Only scheduled candidates can take the test** switches the schedule on or off without losing the entries. When it's off, anyone who verifies their email can take the test, choosing their own assessment, timed from when they start.
+- **Save schedule** applies it at once; no redeploy is needed. Problems are pointed out before saving (a missing or invalid email, no assessment, overlapping slots).
 - If two people edit at the same time, the second save is refused rather than overwriting the first. Use **Discard changes** to load the latest version and redo your edits.
 
-Until storage is set up, or before the first save, the schedule is off: anyone who verifies their email can take the test, and without storage the tab is read-only.
+Until storage is set up, or before the first save, the schedule is off and without storage the tab is read-only.
 
 ### How it works
 
-- **Only listed addresses get in.** Anyone else is told their address isn't registered, and no code is emailed to them.
-- **Only inside the slot.** A candidate can request a code, enter it and start the test from the start time up to (not including) the end time. Before the slot they're told when it opens; after it, that it has ended. The check runs again at each step, so a code requested at 11:58 can't be used to start at 12:01.
-- **Starting is what counts.** A test started inside the slot can still be finished and submitted after the slot ends (up to the 3-hour session limit), so no answers are lost. The result email shows the slot and, when it applies, a note such as `Submitted 12m 5s after the slot ended`. The candidate sees when their slot ends next to the timer.
-- An address can be in more than one slot (for a retake, or a second chance).
-- The slot is signed into the test token, so the browser can't change it.
+- **Only listed candidates get in.** Anyone else is told their address isn't registered, and no code is emailed to them.
+- **Only inside the slot.** A candidate can request a code, enter it and start from the slot's start up to (not including) its end. Before the slot they're told which assessment is scheduled and when; after it, that it has ended. The check runs again at each step, so a code requested at 09:58 can't be used to start at 10:01.
+- **The assessment is fixed.** After entering the code the candidate sees their assessment, slot and time left, and just presses **Start test**. They can't choose or switch assessments.
+- **The countdown ends with the slot.** A candidate who starts late has less time. When it reaches zero they get 5 extra minutes, then the test is submitted automatically. The result email shows the scheduled slot, the time limit, whether the extension was used, and whether the page submitted automatically.
+- The slot, assessment and deadline are signed into the test token, so the browser can't change them.
 - The schedule needs email verification: with the schedule on and `EMAIL_VERIFICATION=off`, no test can be started.
 - **It fails closed.** If the schedule is invalid or the storage can't be reached, **nobody** can start, and the Vercel logs show `EXAM SCHEDULE INVALID` with the problem (the admin page shows it too).
-- Logs: refusals are `SCHEDULE DENIED step=… reason=not-listed|early|ended|config email=…`; saves on the admin page are `SCHEDULE SAVED enabled=… slots=… emails=…`.
-- **Storage details.** The schedule is one small private blob, `settings/schedule.json`; it can't be opened by URL without the store's token. Reads skip the CDN cache, so a save takes effect at once. To stay well inside the Hobby plan's monthly Blob allowance, each server instance reuses a schedule it has read for up to 30 seconds when checking candidates; the admin page always reads it fresh. A save is refused (rather than overwriting) if the blob changed since the editor loaded it. Check **Storage → your Blob store → Usage** in Vercel now and then: on Hobby, if a monthly limit is exceeded Blob stops working until the period resets, and while the schedule can't be read nobody can start the test.
+- Logs: refusals are `SCHEDULE DENIED step=… reason=not-listed|early|ended|config email=…`; saves on the admin page are `SCHEDULE SAVED enabled=… entries=…`. `SUBMIT RECEIVED` lines add `overtime=…s` (and `LATE`) when a test is submitted after its time limit, and `auto` when the page submitted it.
+- **Storage details.** The schedule is one small private blob, `settings/exam-schedule.json`; it can't be opened by URL without the store's token. Reads skip the CDN cache, so a save takes effect at once. To stay well inside the Hobby plan's monthly Blob allowance, each server instance reuses a schedule it has read for up to 30 seconds when checking candidates; the admin page always reads it fresh. A save is refused (rather than overwriting) if the blob changed since the editor loaded it. Check **Storage → your Blob store → Usage** in Vercel now and then: on Hobby, if a monthly limit is exceeded Blob stops working until the period resets, and while the schedule can't be read nobody can start the test.
 - `npm run test:schedule` tests the schedule, the editor's API and the storage (with Vercel Blob stubbed); it doesn't need the real `TOKEN_SECRET`.
 
 ## Editing the question bank

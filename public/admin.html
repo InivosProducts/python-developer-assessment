@@ -26,7 +26,7 @@ button:disabled{opacity:.55;cursor:default}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:0 0 14px}
 .stat{background:var(--bg);border-radius:8px;padding:10px 12px}.stat b{display:block;font-size:1.2rem}.stat span{color:var(--mute);font-size:.85rem}
 iframe{width:100%;height:900px;border:1px solid var(--line);border-radius:8px;background:#fff}
-input[type=text],input[type=search],input[type=datetime-local]{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+input[type=text],input[type=email],input[type=search],input[type=datetime-local]{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
 input[type=datetime-local]{color-scheme:light dark}
 .tabs{display:flex;gap:6px;margin:0 0 14px;border-bottom:1px solid var(--line)}
 .tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;padding:8px 14px;color:var(--mute)}
@@ -35,23 +35,21 @@ input[type=datetime-local]{color-scheme:light dark}
 .note.bad{background:var(--bad-soft);color:var(--bad)}
 .switch{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border:1px solid var(--line);border-radius:10px;margin:0 0 14px;cursor:pointer}
 .switch input{margin-top:5px;width:18px;height:18px}.switch small{display:block;color:var(--mute)}
-.slot{border:1px solid var(--line);border-radius:10px;padding:14px;margin:0 0 10px;background:var(--card)}
-.slot.ended{opacity:.7}
-.slot .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 10px}
-.slot .grid label,.slot>label{font-size:.85rem;color:var(--mute);display:block}
-.slot .grid input{width:100%;margin-top:3px}
-.slot textarea{min-height:80px;margin-top:3px}
-.slot .head{display:flex;gap:8px;align-items:center;margin:0 0 10px}
-.slot .head input{flex:1;font-weight:600}
+.entry{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:0 0 10px;background:var(--card)}
+.entry.ended{opacity:.7}
+.entry .grid{display:grid;grid-template-columns:1.4fr .9fr 1.4fr 1.3fr;gap:10px}
+.entry label{font-size:.85rem;color:var(--mute);display:block}
+.entry input,.entry select{width:100%;margin-top:3px}
+select{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
 .pill{font-size:.75rem;padding:2px 9px;border-radius:99px;font-weight:600;white-space:nowrap}
 .pill.open{background:var(--ok-soft);color:var(--ok)}.pill.soon{background:var(--acc-soft);color:var(--acc)}.pill.ended{background:var(--line);color:var(--mute)}.pill.bad{background:var(--bad-soft);color:var(--bad)}
-.slot .foot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;font-size:.85rem;color:var(--mute)}
+.entry .foot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;font-size:.85rem;color:var(--mute);flex-wrap:wrap}
 button.small{font-size:.85rem;padding:4px 10px}
 button.danger{color:var(--bad)}
 .savebar{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:12px 0;margin-top:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .mute{color:var(--mute);font-size:.9rem}
 mark{background:var(--warn-soft);color:inherit;border-radius:3px}
-@media (max-width:560px){.slot .grid{grid-template-columns:1fr}}
+@media (max-width:760px){.entry .grid{grid-template-columns:1fr 1fr}}@media (max-width:480px){.entry .grid{grid-template-columns:1fr}}
 .hidden{display:none !important}
 </style>
 </head>
@@ -78,16 +76,16 @@ mark{background:var(--warn-soft);color:inherit;border-radius:3px}
           <h2 style="margin:0">Exam schedule</h2>
           <span class="mute">Sri Lanka time now: <b id="nowLk"></b></span>
         </div>
-        <p class="mute" style="margin:0 0 12px">Only the email addresses in a slot can take the test, and only between its start and end. All times are <b>Sri Lanka time (Asia/Colombo)</b>, whatever time zone this computer is in. A test started inside a slot can still be submitted after it ends; the result email notes how late.</p>
+        <p class="mute" style="margin:0 0 12px">Add one entry per candidate: their email, the assessment they take and when their slot starts. The slot lasts exactly as long as the assessment (Python 30 min, Android/Kotlin 45 min, C++ Beginner 30, Intermediate 45, Advanced 60 min). The candidate can start any time in the slot; the countdown ends when the slot ends, then they get 5 extra minutes and the test is submitted automatically. All times are <b>Sri Lanka time (Asia/Colombo)</b>, whatever time zone this computer is in.</p>
         <div id="schedNotes"></div>
         <label class="switch"><input type="checkbox" id="enabled"><span><b>Only scheduled candidates can take the test</b><small id="enabledHelp"></small></span></label>
         <div class="row" style="margin:0 0 12px">
-          <input type="search" id="find" placeholder="Find an email or slot name" aria-label="Find an email or slot name" style="flex:1;min-width:200px">
+          <input type="search" id="find" placeholder="Find an email or name" aria-label="Find an email or name" style="flex:1;min-width:200px">
           <label class="mute" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="hideEnded"> Hide ended slots</label>
         </div>
-        <div id="slots"></div>
-        <p class="mute hidden" id="noSlots" style="margin:4px 0 12px">No slots yet.</p>
-        <button type="button" id="addSlot">+ Add slot</button>
+        <div id="entries"></div>
+        <p class="mute hidden" id="noEntries" style="margin:4px 0 12px">No candidates scheduled yet.</p>
+        <button type="button" id="addEntry">+ Add candidate</button>
         <div class="savebar">
           <button class="primary" id="saveBtn" type="button">Save schedule</button>
           <button id="revertBtn" type="button">Discard changes</button>
@@ -153,121 +151,135 @@ function tab(which){
 $("tabSched").onclick=()=>tab("sched");$("tabResult").onclick=()=>tab("results");
 
 // ---- Exam schedule ----
-// Slot times are Sri Lanka wall-clock strings ("2026-12-10 09:00"); <input type=datetime-local> shows them
-// as-is, so this computer's own time zone never changes them.
+// One entry per candidate: { email, name?, track, level?, start }. Start times are Sri Lanka wall-clock strings
+// ("2026-12-10 09:00"); <input type=datetime-local> shows them as-is, so this computer's time zone never changes them.
+// The slot's end is start + the assessment's length.
 const TZ="Asia/Colombo";
-let loaded=null,slots=[],editable=false,dirty=false,nextId=1;
+let loaded=null,entries=[],assessments=[],editable=false,dirty=false,nextId=1;
 function lkNow(){ // current Sri Lanka time as "YYYY-MM-DD HH:MM"
   const p=Object.fromEntries(new Intl.DateTimeFormat("en-GB",{timeZone:TZ,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date()).map(x=>[x.type,x.value]));
   return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
 }
+// Wall-clock arithmetic on "YYYY-MM-DD HH:MM" strings (done in UTC, so no time zone gets involved).
+const wall=v=>new Date(v.replace(" ","T")+":00Z");
+const wallStr=d=>d.toISOString().slice(0,16).replace("T"," ");
+const addMin=(v,m)=>wallStr(new Date(wall(v).getTime()+m*60000));
 function pretty(v){ // "2026-12-10 09:00" -> "Thu 10 Dec 2026, 09:00"
-  if(!v) return "";const [d,t]=v.split(" ");const [y,m,dd]=d.split("-").map(Number);
-  const dt=new Date(Date.UTC(y,m-1,dd));
-  return dt.toLocaleDateString("en-GB",{timeZone:"UTC",weekday:"short",day:"numeric",month:"short",year:"numeric"})+", "+t;
+  if(!v) return "";
+  return wall(v).toLocaleDateString("en-GB",{timeZone:"UTC",weekday:"short",day:"numeric",month:"short",year:"numeric"})+", "+v.slice(11);
 }
 const toInput=v=>(v||"").replace(" ","T"), fromInput=v=>(v||"").replace("T"," ");
-const parseEmails=t=>[...new Set(String(t).split(/[\s,;]+/).map(x=>x.trim().toLowerCase()).filter(Boolean))];
 const EMAIL_RE=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const keyOf=e=>e.track+(e.level?"/"+e.level:"");
+const optOf=e=>assessments.find(a=>keyOf(a)===keyOf(e));
+function endOf(e){const o=optOf(e);return e.start&&o?addMin(e.start,o.minutes):""}
 function tick(){$("nowLk").textContent=pretty(lkNow());}
 setInterval(()=>{tick();if(!$("app").classList.contains("hidden"))refreshStatus()},30000);tick();
 
 function showSchedule(j){
-  loaded=j;editable=!!j.storage;dirty=false;
-  slots=(j.slots||[]).map(s=>({id:nextId++,label:s.label||"",start:s.start,end:s.end,emails:s.emails.join("\n")}))
+  loaded=j;editable=!!j.storage;dirty=false;assessments=j.assessments||[];
+  entries=(j.entries||[]).map(e=>({id:nextId++,email:e.email,name:e.name||"",track:e.track,level:e.level||null,start:e.start}))
     .sort((a,b)=>a.start.localeCompare(b.start));
   $("enabled").checked=!!j.enabled;
   const notes=[];
   if(j.error) notes.push(`<div class="note bad"><b>The schedule in use has a problem, so nobody can start the test:</b> ${esc(j.error)}</div>`);
   if(!j.storage) notes.push(`<div class="note"><b>Read-only:</b> saving needs storage. In Vercel, open the project's <b>Storage</b> tab, create a <b>Blob</b> store (free) and connect it to this project, then redeploy. Until then, the schedule is off and anyone who verifies their email can take the test.</div>`);
   $("schedNotes").innerHTML=notes.join("");
-  ["enabled","addSlot","saveBtn","revertBtn"].forEach(id=>$(id).disabled=!editable);
-  renderSlots();updateSaveState();
+  ["enabled","addEntry","saveBtn","revertBtn"].forEach(id=>$(id).disabled=!editable);
+  renderEntries();updateSaveState();
 }
 
-function slotStatus(s){
-  if(!s.start||!s.end) return {cls:"bad",txt:"Incomplete"};
-  if(s.end<=s.start) return {cls:"bad",txt:"End is before start"};
-  const now=lkNow();
-  if(now>=s.end) return {cls:"ended",txt:"Ended"};
-  if(now>=s.start) return {cls:"open",txt:"Open now"};
+function status(e){
+  if(!e.start) return {cls:"bad",txt:"No start time"};
+  const now=lkNow(),end=endOf(e);
+  if(now>=end) return {cls:"ended",txt:"Ended"};
+  if(now>=e.start) return {cls:"open",txt:"Open now"};
   return {cls:"soon",txt:"Upcoming"};
 }
-function slotProblem(s){
-  const em=parseEmails(s.emails),bad=em.find(e=>!EMAIL_RE.test(e));
-  if(!s.start||!s.end) return "Set a start and an end.";
-  if(s.end<=s.start) return "The end must be after the start.";
-  if(!em.length) return "Add at least one email address.";
-  if(bad) return `"${bad}" is not a valid email address.`;
+function problem(e){
+  const em=e.email.trim().toLowerCase();
+  if(!em) return "Enter the candidate's email address.";
+  if(!EMAIL_RE.test(em)) return `"${em}" is not a valid email address.`;
+  if(!optOf(e)) return "Choose the assessment.";
+  if(!e.start) return "Set the start date and time.";
+  const end=endOf(e),clash=entries.find(o=>o!==e&&o.email.trim().toLowerCase()===em&&o.start&&optOf(o)&&e.start<endOf(o)&&o.start<end);
+  if(clash) return `Overlaps another slot for ${em} (${pretty(clash.start)}).`;
   return "";
 }
-
-function renderSlots(){
+function info(e){
+  const o=optOf(e);
+  return o&&e.start?`${o.minutes} min · ${pretty(e.start)} to ${endOf(e).slice(0,10)===e.start.slice(0,10)?endOf(e).slice(11):pretty(endOf(e))}, then 5 extra minutes`:"";
+}
+function renderEntries(){
   const q=$("find").value.trim().toLowerCase(),hide=$("hideEnded").checked;
-  const box=$("slots");box.innerHTML="";let shown=0;
-  slots.forEach((s,i)=>{
-    const st=slotStatus(s);
+  const box=$("entries");box.innerHTML="";let shown=0;
+  const opts=e=>assessments.map(a=>`<option value="${esc(keyOf(a))}"${keyOf(a)===keyOf(e)?" selected":""}>${esc(a.short||a.label)} · ${a.minutes} min</option>`).join("");
+  entries.forEach(e=>{
+    const st=status(e);
     if(hide&&st.cls==="ended") return;
-    if(q&&!(s.label.toLowerCase().includes(q)||s.emails.toLowerCase().includes(q))) return;
+    if(q&&!(e.email.toLowerCase().includes(q)||e.name.toLowerCase().includes(q))) return;
     shown++;
-    const el=document.createElement("div");el.className="slot"+(st.cls==="ended"?" ended":"");el.dataset.id=s.id;
-    const n=parseEmails(s.emails).length;
-    const hit=q?parseEmails(s.emails).filter(e=>e.includes(q)):[];
-    el.innerHTML=`<div class="head"><input type="text" data-k="label" placeholder="Slot ${i+1} name (optional, e.g. Batch 1)" maxlength="100" value="${esc(s.label)}" aria-label="Slot name"><span class="pill ${st.cls}" data-pill>${st.txt}</span></div>
-<div class="grid"><label>Start (Sri Lanka time)<input type="datetime-local" data-k="start" value="${esc(toInput(s.start))}"></label><label>End (Sri Lanka time)<input type="datetime-local" data-k="end" value="${esc(toInput(s.end))}"></label></div>
-<label>Email addresses (one per line, or separated by commas)<textarea data-k="emails" spellcheck="false" placeholder="candidate1@example.com&#10;candidate2@example.com">${esc(s.emails)}</textarea></label>
-${hit.length?`<div class="mute" style="margin-top:4px">Matches: ${hit.map(h=>`<mark>${esc(h)}</mark>`).join(", ")}</div>`:""}
-<div class="foot"><span data-info>${n} address${n===1?"":"es"}${s.start&&s.end?` · ${esc(pretty(s.start))} to ${esc(pretty(s.end))}`:""}</span><span class="err" data-prob style="margin:0"></span>
+    const el=document.createElement("div");el.className="entry"+(st.cls==="ended"?" ended":"");el.dataset.id=e.id;
+    el.innerHTML=`<div class="grid">
+<label>Email<input type="email" data-k="email" value="${esc(e.email)}" placeholder="candidate@example.com" spellcheck="false"></label>
+<label>Name (optional)<input type="text" data-k="name" value="${esc(e.name)}" maxlength="100" placeholder="For your reference"></label>
+<label>Assessment<select data-k="assessment">${optOf(e)?"":`<option value="" selected>Choose…</option>`}${opts(e)}</select></label>
+<label>Start (Sri Lanka time)<input type="datetime-local" data-k="start" value="${esc(toInput(e.start))}"></label></div>
+<div class="foot"><span><span class="pill ${st.cls}" data-pill>${st.txt}</span> <span data-info>${esc(info(e))}</span></span><span class="err" data-prob style="margin:0"></span>
 <span class="row" style="gap:6px"><button type="button" class="small" data-act="dup">Duplicate</button><button type="button" class="small danger" data-act="del">Remove</button></span></div>`;
-    el.querySelectorAll("input,textarea,button").forEach(x=>x.disabled=!editable);
+    el.querySelectorAll("input,select,button").forEach(x=>x.disabled=!editable);
     box.appendChild(el);
   });
-  $("noSlots").classList.toggle("hidden",slots.length>0);
-  if(slots.length&&!shown) box.innerHTML=`<p class="mute">No slots match.</p>`;
+  $("noEntries").classList.toggle("hidden",entries.length>0);
+  if(entries.length&&!shown) box.innerHTML=`<p class="mute">No entries match.</p>`;
+}
+function refreshCard(card,e){
+  const st=status(e),pill=card.querySelector("[data-pill]");pill.className="pill "+st.cls;pill.textContent=st.txt;
+  card.querySelector("[data-info]").textContent=info(e);
 }
 // Edits update the model in place (no re-render, so typing isn't interrupted).
-$("slots").addEventListener("input",e=>{
-  const k=e.target.dataset.k;if(!k)return;
-  const card=e.target.closest(".slot"),s=slots.find(x=>x.id===+card.dataset.id);
-  s[k]=k==="start"||k==="end"?fromInput(e.target.value):e.target.value;
-  const st=slotStatus(s),pill=card.querySelector("[data-pill]");pill.className="pill "+st.cls;pill.textContent=st.txt;
-  const n=parseEmails(s.emails).length;
-  card.querySelector("[data-info]").textContent=`${n} address${n===1?"":"es"}${s.start&&s.end?` · ${pretty(s.start)} to ${pretty(s.end)}`:""}`;
-  card.querySelector("[data-prob]").textContent="";
-  markDirty();
-});
-$("slots").addEventListener("click",e=>{
-  const act=e.target.dataset.act;if(!act)return;
-  const id=+e.target.closest(".slot").dataset.id,i=slots.findIndex(x=>x.id===id),s=slots[i];
-  if(act==="del"){
-    if(parseEmails(s.emails).length&&!confirm(`Remove ${s.label||"this slot"} and its ${parseEmails(s.emails).length} address(es)?`))return;
-    slots.splice(i,1);
+function onEdit(ev){
+  const k=ev.target.dataset.k;if(!k)return;
+  const card=ev.target.closest(".entry"),e=entries.find(x=>x.id===+card.dataset.id);
+  if(k==="assessment"){const [t,l]=ev.target.value.split("/");e.track=t;e.level=l||null}
+  else if(k==="start") e.start=fromInput(ev.target.value);
+  else e[k]=ev.target.value;
+  card.querySelector("[data-prob]").textContent="";refreshCard(card,e);markDirty();
+}
+$("entries").addEventListener("input",onEdit);$("entries").addEventListener("change",onEdit);
+$("entries").addEventListener("click",ev=>{
+  const act=ev.target.dataset.act;if(!act)return;
+  const id=+ev.target.closest(".entry").dataset.id,i=entries.findIndex(x=>x.id===id),e=entries[i];
+  if(act==="del"){if((e.email||e.name)&&!confirm(`Remove ${e.name||e.email||"this entry"}?`))return;entries.splice(i,1)}
+  if(act==="dup"){
+    // Same assessment and time for another candidate (email left blank).
+    entries.splice(i+1,0,{...e,id:nextId++,email:"",name:""});
   }
-  if(act==="dup") slots.splice(i+1,0,{...s,id:nextId++,label:s.label?s.label+" (copy)":""});
-  renderSlots();markDirty();
+  renderEntries();markDirty();
+  if(act==="dup") document.querySelector(`.entry[data-id="${entries[i+1].id}"] [data-k=email]`).focus();
 });
-$("addSlot").onclick=()=>{
-  // Default: the next full hour today (Sri Lanka time), for 3 hours.
-  const now=lkNow(),[d,t]=now.split(" ");const base=new Date(d+"T"+t.slice(0,2)+":00:00Z");base.setUTCHours(base.getUTCHours()+1);
-  const f=x=>x.toISOString().slice(0,16).replace("T"," ");const end=new Date(base);end.setUTCHours(end.getUTCHours()+3);
-  slots.push({id:nextId++,label:"",start:f(base),end:f(end),emails:""});
-  $("find").value="";$("hideEnded").checked=false;renderSlots();markDirty();
-  const last=$("slots").lastElementChild;last.scrollIntoView({behavior:"smooth",block:"center"});last.querySelector("textarea").focus();
+$("addEntry").onclick=()=>{
+  // Default: Python, starting at the next full hour today (Sri Lanka time).
+  const now=lkNow(),next=wall(now.slice(0,13)+":00");next.setUTCHours(next.getUTCHours()+1);
+  const first=assessments[0]||{track:"python",level:null};
+  entries.push({id:nextId++,email:"",name:"",track:first.track,level:first.level,start:wallStr(next)});
+  $("find").value="";$("hideEnded").checked=false;renderEntries();markDirty();
+  const last=$("entries").lastElementChild;last.scrollIntoView({behavior:"smooth",block:"center"});last.querySelector("[data-k=email]").focus();
 };
-$("find").addEventListener("input",renderSlots);$("hideEnded").addEventListener("change",renderSlots);
+$("find").addEventListener("input",renderEntries);$("hideEnded").addEventListener("change",renderEntries);
 $("enabled").addEventListener("change",()=>{markDirty();updateHelp()});
 function updateHelp(){
   $("enabledHelp").textContent=$("enabled").checked
-    ?"On: only the addresses below can start the test, and only during their slot."
-    :"Off: anyone who verifies their email can take the test at any time. The slots are kept for later.";
+    ?"On: only the candidates below can start the test, only in their slot, and only the assessment set for them."
+    :"Off: anyone who verifies their email can take the test at any time and choose the assessment. The entries are kept for later.";
 }
-function refreshStatus(){document.querySelectorAll("#slots .slot").forEach(card=>{const s=slots.find(x=>x.id===+card.dataset.id);if(!s)return;const st=slotStatus(s),p=card.querySelector("[data-pill]");p.className="pill "+st.cls;p.textContent=st.txt})}
+function refreshStatus(){document.querySelectorAll("#entries .entry").forEach(card=>{const e=entries.find(x=>x.id===+card.dataset.id);if(e)refreshCard(card,e)})}
 function markDirty(){dirty=true;$("schedMsg").textContent="";updateSaveState()}
 function updateSaveState(){
   updateHelp();
-  const total=new Set(slots.flatMap(s=>parseEmails(s.emails))).size;
+  const upcoming=entries.filter(e=>status(e).cls!=="ended").length;
   const saved=loaded&&loaded.updatedAt?"Last saved "+new Date(loaded.updatedAt).toLocaleString("en-GB",{timeZone:TZ,dateStyle:"medium",timeStyle:"short"})+" (Sri Lanka time)":"Not saved yet.";
-  $("saveState").textContent=`${slots.length} slot${slots.length===1?"":"s"}, ${total} address${total===1?"":"es"}. `+(dirty?"Unsaved changes.":saved);
+  $("saveState").textContent=`${entries.length} entr${entries.length===1?"y":"ies"} (${upcoming} not ended). `+(dirty?"Unsaved changes.":saved);
 }
 window.addEventListener("beforeunload",e=>{if(dirty){e.preventDefault();e.returnValue=""}});
 
@@ -278,20 +290,20 @@ $("revertBtn").onclick=async()=>{
 };
 $("saveBtn").onclick=async()=>{
   $("schedErr").textContent="";$("schedMsg").textContent="";
-  // Check every slot first and point at the first problem.
-  for(const s of slots){
-    const p=slotProblem(s);
+  // Check every entry first and point at the first problem.
+  for(const e of entries){
+    const p=problem(e);
     if(p){
-      $("find").value="";$("hideEnded").checked=false;renderSlots();
-      const card=document.querySelector(`.slot[data-id="${s.id}"]`);card.querySelector("[data-prob]").textContent=p;
-      card.scrollIntoView({behavior:"smooth",block:"center"});$("schedErr").textContent=`${s.label||"Slot "+(slots.indexOf(s)+1)}: ${p}`;return;
+      $("find").value="";$("hideEnded").checked=false;renderEntries();
+      const card=document.querySelector(`.entry[data-id="${e.id}"]`);card.querySelector("[data-prob]").textContent=p;
+      card.scrollIntoView({behavior:"smooth",block:"center"});$("schedErr").textContent=`Entry ${entries.indexOf(e)+1}${e.email?" ("+e.email+")":""}: ${p}`;return;
     }
   }
-  if($("enabled").checked&&!slots.length&&!confirm("The schedule is on but has no slots, so nobody will be able to start the test. Save anyway?"))return;
+  if($("enabled").checked&&!entries.length&&!confirm("The schedule is on but has no entries, so nobody will be able to start the test. Save anyway?"))return;
   $("saveBtn").disabled=true;
   try{
     const j=await api("/api/schedule",{action:"save",enabled:$("enabled").checked,version:loaded.version,
-      slots:slots.map(s=>({label:s.label.trim()||undefined,start:s.start,end:s.end,emails:parseEmails(s.emails)}))});
+      entries:entries.map(e=>({email:e.email.trim().toLowerCase(),name:e.name.trim()||undefined,track:e.track,level:e.level||undefined,start:e.start}))});
     showSchedule(j);$("schedMsg").textContent="Saved. Candidates are checked against this schedule from now on.";
   }catch(err){$("schedErr").textContent=err.message+(err.status===409?" (Use “Discard changes” to load the latest version.)":"")}
   $("saveBtn").disabled=!editable;
