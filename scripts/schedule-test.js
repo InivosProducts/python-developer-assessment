@@ -150,34 +150,34 @@ const A = (email, when) => schedule.checkAccess(email, at(when));
   r = await withNow(at("2026-12-10 09:30"), () => call(start, { verified: lateVerified }));
   assert.strictEqual(r.code, 403); assert.strictEqual(r.body.reason, "schedule");
 
-  // Scheduled start: the assessment comes from the schedule (what the browser asks for is ignored) and the countdown
-  // ends with the slot, even when the candidate starts late.
-  const st = await withNow(at("2026-12-10 09:10"), () => call(start, { verified: vc.body.verified, track: "cpp", level: "advanced" }));
+  // Scheduled start: the assessment comes from the schedule (what the browser asks for is ignored), and the candidate
+  // gets the full time from when they press Start, even near the end of the slot (09:25 in a 09:00-09:30 slot).
+  const st = await withNow(at("2026-12-10 09:25"), () => call(start, { verified: vc.body.verified, track: "cpp", level: "advanced" }));
   assert.strictEqual(st.code, 200); assert.strictEqual(st.body.track, "python"); assert.strictEqual(st.body.level, null);
-  assert.strictEqual(st.body.deadline, at("2026-12-10 09:30")); assert.strictEqual(st.body.graceMs, 5 * MIN);
-  assert.strictEqual(st.body.minutes, 30); assert.strictEqual(st.body.scheduled, true); assert.strictEqual(st.body.serverNow, at("2026-12-10 09:10"));
+  assert.strictEqual(st.body.deadline, at("2026-12-10 09:55"), "30 minutes from Start, past the slot's end"); assert.strictEqual(st.body.graceMs, 5 * MIN);
+  assert.strictEqual(st.body.minutes, 30); assert.strictEqual(st.body.scheduled, true); assert.strictEqual(st.body.serverNow, at("2026-12-10 09:25"));
   assert.strictEqual(st.body.paper.length, 20);
   // Scheduled tests can't switch assessment.
-  r = await withNow(at("2026-12-10 09:12"), () => call(switchTest, { token: st.body.token, track: "android" }));
+  r = await withNow(at("2026-12-10 09:26"), () => call(switchTest, { token: st.body.token, track: "android" }));
   assert.strictEqual(r.code, 400); assert.match(r.body.error, /set by the hiring team/);
   // The deadline is signed into the token: moving it breaks the signature.
   const [tb, tm] = st.body.token.split(".");
   const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(tb, "base64url")), deadline: 9e15 })).toString("base64url") + "." + tm;
   assert.strictEqual((await call(submit, { token: forged, answers: [] })).code, 400);
   // On time: no timing notes beyond the slot and the limit.
-  let sub = await withNow(at("2026-12-10 09:29"), () => call(submit, { token: st.body.token, answers: [] }));
+  let sub = await withNow(at("2026-12-10 09:54"), () => call(submit, { token: st.body.token, answers: [] }));
   assert.strictEqual(sub.code, 200);
   assert.ok(sent.text.includes("Scheduled slot: Thu 10 Dec 2026, 09:00 to 09:30 (Sri Lanka time)"), sent.text);
-  assert.ok(sent.text.includes("Time limit: 10/12/2026, 09:30:00 (Asia/Colombo), plus a 5-minute extension"), sent.text);
+  assert.ok(sent.text.includes("Time limit: 10/12/2026, 09:55:00 (Asia/Colombo), plus a 5-minute extension"), sent.text);
   assert.ok(!/Note:/.test(sent.text)); assert.ok(!sent.subject.startsWith("[LATE]"));
-  assert.strictEqual(receipt.open(sub.body.receipt).deadline, at("2026-12-10 09:30"));
-  // In the extension, submitted automatically by the page when it ran out.
-  sub = await withNow(at("2026-12-10 09:34"), () => call(submit, { token: st.body.token, answers: [], auto: true }));
-  assert.ok(sent.text.includes("Note: Used the extension: submitted 4m 0s after the time limit"), sent.text);
-  assert.ok(sent.text.includes("Note: Submitted automatically when the time ran out"));
+  assert.strictEqual(receipt.open(sub.body.receipt).deadline, at("2026-12-10 09:55"));
+  // In the extension, accepted from the time-up prompt.
+  sub = await withNow(at("2026-12-10 09:58"), () => call(submit, { token: st.body.token, answers: [], auto: true }));
+  assert.ok(sent.text.includes("Note: Used the extension: submitted 3m 0s after the time limit"), sent.text);
+  assert.ok(sent.text.includes("Note: Submitted from the time-up prompt"));
   assert.ok(!sent.subject.startsWith("[LATE]")); assert.strictEqual(receipt.open(sub.body.receipt).auto, true);
   // After the extension (e.g. the page was closed): still graded, but flagged as late.
-  sub = await withNow(at("2026-12-10 09:40"), () => call(submit, { token: st.body.token, answers: [] }));
+  sub = await withNow(at("2026-12-10 10:05"), () => call(submit, { token: st.body.token, answers: [] }));
   assert.strictEqual(sub.code, 200); assert.ok(sent.subject.startsWith("[LATE] Python Developer test"), sent.subject);
   assert.ok(sent.text.includes("Note: LATE: submitted 10m 0s after the time limit, past the 5-minute extension"));
   assert.ok(sent.html.includes("LATE: submitted"));

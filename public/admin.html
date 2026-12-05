@@ -76,7 +76,7 @@ mark{background:var(--warn-soft);color:inherit;border-radius:3px}
           <h2 style="margin:0">Exam schedule</h2>
           <span class="mute">Sri Lanka time now: <b id="nowLk"></b></span>
         </div>
-        <p class="mute" style="margin:0 0 12px">Add one entry per candidate: their email, the assessment they take and when their slot starts. The slot lasts exactly as long as the assessment (Python 30 min, Android/Kotlin 45 min, C++ Beginner 30, Intermediate 45, Advanced 60 min). The candidate can start any time in the slot; the countdown ends when the slot ends, then they get 5 extra minutes and the test is submitted automatically. All times are <b>Sri Lanka time (Asia/Colombo)</b>, whatever time zone this computer is in.</p>
+        <p class="mute" style="margin:0 0 12px">Add one entry per candidate: their email, the assessment they take and when their slot starts. The slot lasts exactly as long as the assessment (Python 30 min, Android/Kotlin 45 min, C++ Beginner 30, Intermediate 45, Advanced 60 min). The candidate can start any time in the slot and then gets the assessment's full time from when they press Start, plus 5 extra minutes; after that their answers are locked and they're asked to submit. All times are <b>Sri Lanka time (Asia/Colombo)</b>, whatever time zone this computer is in.</p>
         <div id="schedNotes"></div>
         <label class="switch"><input type="checkbox" id="enabled"><span><b>Only scheduled candidates can take the test</b><small id="enabledHelp"></small></span></label>
         <div class="row" style="margin:0 0 12px">
@@ -208,7 +208,7 @@ function problem(e){
 }
 function info(e){
   const o=optOf(e);
-  return o&&e.start?`${o.minutes} min · ${pretty(e.start)} to ${endOf(e).slice(0,10)===e.start.slice(0,10)?endOf(e).slice(11):pretty(endOf(e))}, then 5 extra minutes`:"";
+  return o&&e.start?`${o.minutes}-minute test · can start between ${pretty(e.start)} and ${endOf(e).slice(0,10)===e.start.slice(0,10)?endOf(e).slice(11):pretty(endOf(e))}`:"";
 }
 function renderEntries(){
   const q=$("find").value.trim().toLowerCase(),hide=$("hideEnded").checked;

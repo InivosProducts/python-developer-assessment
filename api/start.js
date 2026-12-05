@@ -6,8 +6,8 @@
 // The token is HMAC-signed and carries the candidate name, verified email, assessment, level, paper seed and
 // server start time, so none of them can be changed by the browser. When the exam schedule is on (lib/schedule.js), the
 // email must be listed and the test must start inside its time slot, and the assessment comes from the schedule
-// (track and level in the request are ignored). The deadline (the slot's end, or the start time plus the assessment's
-// time when there's no schedule) is signed into the token too; GRACE_MS more is allowed after it.
+// (track and level in the request are ignored). The candidate gets the assessment's full time from now: the deadline
+// (start time + the assessment's time) is signed into the token too, and GRACE_MS more is allowed after it.
 const crypto = require("crypto");
 const { buildPaper, publicPaper, sign, normaliseChoice, durationMs, TRACKS, LEVEL_LABELS, GRACE_MS } = require("../lib/paper");
 const { isEnabled, checkChallenge, checkVerified } = require("../lib/verify-email");
@@ -49,7 +49,7 @@ module.exports = async (req, res) => {
     const { track, level } = choice;
     const seed = crypto.randomInt(100000, 1000000);
     const startedAt = Date.now();
-    const deadline = slot ? slot.end : startedAt + durationMs(track, level);
+    const deadline = startedAt + durationMs(track, level);
     const token = sign({ typ: "test", name, email, track, level, seed, startedAt, deadline, slot });
     console.log(`TEST STARTED name="${name}" email=${email || "-"} assessment=${track}${level ? "/" + level : ""} paper=${seed} deadline=${new Date(deadline).toISOString()}${slot ? " scheduled" : ""}`);
     return res.status(200).json({

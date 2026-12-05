@@ -18,8 +18,8 @@ module.exports = async (req, res) => {
     const finishedAt = Date.now();
     if (finishedAt - t.startedAt > MAX_DURATION_MS) return res.status(400).json({ error: "This test session has expired." });
 
-    // The page submits by itself when the time and the extension run out (auto: true). A submission after that is
-    // still graded so nothing is lost, but the result email flags it as late.
+    // When the time and the extension run out, the page locks the answers and asks the candidate to accept submitting
+    // them (auto: true). A submission after the extension is still graded so nothing is lost, but the email flags it.
     const deadline = Number.isInteger(t.deadline) ? t.deadline : t.startedAt + durationMs(choice.track, choice.level);
     const result = grade(buildPaper(t.seed, choice.track, choice.level), body.answers);
     const record = { v: 1, name: t.name, email: t.email || null, track: choice.track, level: choice.level, seed: t.seed, startedAt: t.startedAt, finishedAt, switches: Array.isArray(t.switches) ? t.switches : [], deadline, auto: body.auto === true, ...(t.slot ? { slot: t.slot } : {}), result };

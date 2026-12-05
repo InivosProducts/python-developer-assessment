@@ -60,6 +60,7 @@ fieldset{border:0;margin:0;padding:0;min-width:0} legend{font-weight:600;margin:
 .qmap button{width:38px;height:34px;padding:0;font-size:.85rem}
 .qmap button.done{background:var(--ok-soft);border-color:var(--ok);color:var(--ok)}
 .qmap button.cur{outline:2px solid var(--acc);outline-offset:1px;font-weight:700}
+.qmap button:disabled{opacity:.35}
 .assigned{padding:12px 14px;border:1px solid var(--acc);border-radius:10px;background:var(--acc-soft);margin:0 0 14px}
 </style>
 </head>
@@ -73,8 +74,8 @@ fieldset{border:0;margin:0;padding:0;min-width:0} legend{font-weight:600;margin:
     <h2>Before you begin</h2>
     <ul class="plain">
       <li><b>14 multiple-choice</b> questions (1 point each) and <b>6 free-text</b> questions (up to 2 points each).</li>
-      <li><b>Time limit:</b> Python 30 minutes, Android/Kotlin 45 minutes, C++ 30, 45 or 60 minutes (Beginner, Intermediate, Advanced). A countdown shows the time left. When it reaches zero you get <b>5 extra minutes</b>, then your answers are submitted automatically.</li>
-      <li>Questions are shown <b>one at a time</b>; you can go back and change an answer until you submit. Your answers are saved in this browser as you go, so if the page is refreshed you can carry on.</li>
+      <li><b>Time limit:</b> Python 30 minutes, Android/Kotlin 45 minutes, C++ 30, 45 or 60 minutes (Beginner, Intermediate, Advanced). The time starts when you press <b>Start test</b>, and a countdown shows the time left. When it reaches zero you get <b>5 extra minutes</b>; after that your answers are locked and you're asked to submit them.</li>
+      <li>Questions are shown <b>one at a time</b>. Answer each question to move on to the next; you can go back and change earlier answers until you submit. Your answers are saved in this browser as you go, so if the page is refreshed you can carry on.</li>
       <li>Answer in your own words. Your name, email, score and time taken are sent to the hiring team when you submit.</li>
     </ul>
   </div>
@@ -126,7 +127,7 @@ fieldset{border:0;margin:0;padding:0;min-width:0} legend{font-weight:600;margin:
       <div class="clock" id="clock" role="timer" aria-live="off"><small id="clockLabel">Time left</small><span class="timer" id="timer">--:--</span></div>
     </div>
     <div class="row" style="margin-top:8px"><div class="bar"><i id="prog"></i></div><span id="progTxt" style="font-size:.85rem;color:var(--mute)"></span></div>
-    <div class="note hidden" id="graceNote" role="alert" style="margin:8px 0 0"><b>Time is up.</b> You have 5 extra minutes to finish. Your answers will be submitted automatically when they run out.</div>
+    <div class="note hidden" id="graceNote" role="alert" style="margin:8px 0 0"><b>Your time is up.</b> You have 5 extra minutes to finish. When they run out, your answers will be locked and you'll be asked to submit them.</div>
     <div class="note hidden" id="saveWarn" style="margin:8px 0 0">This browser isn't letting the page save your answers, so please don't refresh or close it until you submit.</div>
   </div>
   <div class="note hidden" id="resumed" style="margin:0 0 14px">Welcome back. Your test and answers were restored; the countdown kept running while you were away.</div>
@@ -136,8 +137,9 @@ fieldset{border:0;margin:0;padding:0;min-width:0} legend{font-weight:600;margin:
     <span id="qPos" style="color:var(--mute);font-size:.9rem"></span>
     <button type="button" class="primary" id="nextBtn">Next →</button>
   </div>
+  <p id="needAnswer" class="hidden" style="margin:-6px 0 14px;text-align:right;font-size:.85rem;color:var(--mute)">Answer this question to continue.</p>
   <div class="card">
-    <div style="font-size:.85rem;color:var(--mute);margin:0 0 8px">Go to a question (green = answered)</div>
+    <div style="font-size:.85rem;color:var(--mute);margin:0 0 8px">Go back to a question (green = answered). Questions open as you answer them.</div>
     <div class="qmap" id="qmap"></div>
   </div>
   <button class="primary" id="submitBtn">Submit test</button>
@@ -166,6 +168,14 @@ fieldset{border:0;margin:0;padding:0;min-width:0} legend{font-weight:600;margin:
   <fieldset id="swLevelBox" class="hidden"><legend>Level</legend><div class="levels" id="swLevelList"></div></fieldset>
   <div class="row"><button class="primary" id="swYes" type="button">Switch and get new questions</button><button id="swNo" type="button">Keep current test</button></div>
   <div class="err" id="swErr"></div>
+</div></div>
+
+<div class="modal hidden" id="timeUp" role="alertdialog" aria-modal="true" aria-labelledby="timeUpTitle"><div class="card">
+  <h2 id="timeUpTitle">Time is up</h2>
+  <p>Your time, including the 5 extra minutes, has run out, so your answers can no longer be changed. <span id="timeUpCount"></span></p>
+  <p>Please submit your answers to the hiring team.</p>
+  <div class="row"><button class="primary" id="timeUpBtn" type="button">Submit my answers</button></div>
+  <div class="err" id="timeUpErr"></div>
 </div></div>
 
 <div class="modal hidden" id="confirm"><div class="card">
@@ -241,11 +251,11 @@ function showChoose(list,given){
   $("trackBox").classList.toggle("hidden",!!assigned);$("levelBox").classList.add("hidden");
   $("assignedBox").classList.toggle("hidden",!assigned);
   if(assigned){
-    // Scheduled: the hiring team chose the assessment, and the countdown ends when the slot ends.
+    // Scheduled: the hiring team chose the assessment; the slot is when they can start, then they get the full time.
     const left=Math.max(0,Math.round((assigned.end-Date.now())/60000));
     $("assignedBox").innerHTML=`<b>Your assessment: ${esc(assigned.title)}${assigned.levelLabel?" ("+esc(assigned.levelLabel)+")":""}</b><br>
-Time allowed: <b>${assigned.minutes} minutes</b>, in your slot from <b>${esc(lkTime(assigned.start))} to ${esc(lkClock(assigned.end))}</b> (Sri Lanka time).<br>
-<span style="font-size:.9rem">The countdown runs to the end of your slot${left<assigned.minutes?`, so you have about <b>${left} minute${left===1?"":"s"}</b> left`:""}. When it reaches zero you get 5 extra minutes.</span>`;
+Time allowed: <b>${assigned.minutes} minutes</b>, starting when you press <b>Start test</b>, plus 5 extra minutes if you need them.<br>
+<span style="font-size:.9rem">Your slot is <b>${esc(lkTime(assigned.start))} to ${esc(lkClock(assigned.end))}</b> (Sri Lanka time): please start before ${esc(lkClock(assigned.end))}${left<assigned.minutes?` (about ${left} minute${left===1?"":"s"} from now)`:""}.</span>`;
     startPick=()=>({});
   } else startPick=makePicker({tracks:"trackList",levelBox:"levelBox",levels:"levelList",err:"startErr"},"");
   $("goBtn").textContent="Start test";
@@ -264,7 +274,7 @@ $("chooseForm").addEventListener("submit",async e=>{
 });
 
 // ---- The test: one question at a time, countdown, answers saved in this browser ----
-let tick=null,saveOk=true,submitting=false,retryTimer=null;
+let tick=null,saveOk=true,submitting=false;
 function persist(){
   if(!T) return;
   try{localStorage.setItem(SESSION_KEY,JSON.stringify(T));saveOk=true}catch{saveOk=false}
@@ -301,9 +311,21 @@ function clock(){
     c.className="clock over";$("graceNote").classList.remove("hidden");
   } else {
     $("clockLabel").textContent="Time is up";$("timer").textContent="0:00";c.className="clock over";
-    submit(true);
+    timeUp();
   }
 }
+// The time and the extension have run out: lock the answers and ask the candidate to accept submitting them.
+function timeUp(){
+  if(!T) return;
+  if(!T.locked){T.locked=true;persist();renderQ()}
+  $("confirm").classList.add("hidden");$("switchModal").classList.add("hidden");
+  if($("timeUp").classList.contains("hidden")){
+    const n=T.answers.filter(answered).length;
+    $("timeUpCount").textContent=`You answered ${n} of ${T.paper.length} questions.`;
+    $("timeUp").classList.remove("hidden");$("timeUpBtn").focus();
+  }
+}
+$("timeUpBtn").onclick=()=>submit(true);
 
 const answered=a=>a!==null&&a!==undefined&&String(a).trim()!=="";
 function renderQ(){
@@ -313,6 +335,7 @@ function renderQ(){
   if(q.type==="mcq") q.options.forEach((o,k)=>{h+=`<label class="opt${a===k?" sel":""}"><input type="radio" name="q" value="${k}"${a===k?" checked":""}>${o.includes("\n")?`<span style="flex:1">${String.fromCharCode(65+k)}.<pre><code>${esc(o)}</code></pre></span>`:`<span>${String.fromCharCode(65+k)}. ${esc(o)}</span>`}</label>`});
   else h+=`<textarea id="ta" maxlength="5000" placeholder="Type your answer…">${esc(a||"")}</textarea>`;
   $("qcard").innerHTML=h+"</div>";
+  if(T.locked) $("qcard").querySelectorAll("input,textarea").forEach(x=>x.disabled=true);
   $("qcard").querySelectorAll("input[type=radio]").forEach(el=>el.addEventListener("change",e=>{
     T.answers[T.idx]=+e.target.value;persist();
     $("qcard").querySelectorAll(".opt").forEach(o=>o.classList.toggle("sel",o.contains(e.target)));progress();
@@ -323,14 +346,21 @@ function renderQ(){
   $("qPos").textContent=`Question ${i+1} of ${T.paper.length}`;
   progress();
 }
-function go(i){if(!T||i<0||i>=T.paper.length)return;T.idx=i;persist();renderQ();$("test").scrollIntoView({block:"start"})}
+// Candidates move on only by answering: they can go back to any question up to the first unanswered one, not past it.
+const reach=()=>{const k=T.answers.findIndex(a=>!answered(a));return k<0?T.paper.length-1:k};
+function go(i){if(!T||i<0||i>=T.paper.length||i>reach())return;T.idx=i;persist();renderQ();$("test").scrollIntoView({block:"start"})}
 $("prevBtn").onclick=()=>go(T.idx-1);
-$("nextBtn").onclick=()=>T.idx===T.paper.length-1?$("submitBtn").click():go(T.idx+1);
+$("nextBtn").onclick=()=>{if(!answered(T.answers[T.idx]))return;T.idx===T.paper.length-1?$("submitBtn").click():go(T.idx+1)};
 $("qmap").addEventListener("click",e=>{const n=e.target.dataset.q;if(n!==undefined)go(+n)});
 function progress(){
   const n=T.answers.filter(answered).length;
   $("prog").style.width=(n/T.paper.length*100)+"%";$("progTxt").textContent=`${n} / ${T.paper.length} answered`;
-  $("qmap").innerHTML=T.paper.map((_,k)=>`<button type="button" data-q="${k}" class="${answered(T.answers[k])?"done":""}${k===T.idx?" cur":""}" aria-label="Question ${k+1}${answered(T.answers[k])?", answered":""}">${k+1}</button>`).join("");
+  const r=reach(),cur=answered(T.answers[T.idx]);
+  $("qmap").innerHTML=T.paper.map((_,k)=>`<button type="button" data-q="${k}" class="${answered(T.answers[k])?"done":""}${k===T.idx?" cur":""}"${k>r?" disabled":""} aria-label="Question ${k+1}${answered(T.answers[k])?", answered":k>r?", not open yet":""}">${k+1}</button>`).join("");
+  // The last question's button submits; the others need the current question answered first.
+  $("nextBtn").disabled=!T.locked&&!cur;
+  $("needAnswer").classList.toggle("hidden",cur||!!T.locked);
+  if(T.locked){$("nextBtn").disabled=true;$("prevBtn").disabled=true}
 }
 
 // Changing the assessment or level (only when the candidate chose it): new questions, same start time.
@@ -400,8 +430,9 @@ $("resendBtn").onclick=async()=>{
 };
 $("changeBtn").onclick=()=>{challenge="";$("codeForm").classList.add("hidden");$("startForm").classList.remove("hidden");$("startErr").textContent="";$("email").focus()};
 
-// ---- Submitting (by the candidate, or automatically when the time and the extension run out) ----
+// ---- Submitting (by the candidate, or from the time-up prompt when the time and the extension run out) ----
 $("submitBtn").onclick=()=>{
+  if(T.locked){timeUp();return}
   const un=T.answers.filter(a=>!answered(a)).length;
   $("confirmTxt").textContent=un?`${un} question${un>1?"s are":" is"} unanswered and will score 0. You can't change your answers after submitting.`:"You can't change your answers after submitting.";
   $("confirm").classList.remove("hidden");
@@ -410,9 +441,8 @@ $("confNo").onclick=()=>$("confirm").classList.add("hidden");
 $("confYes").onclick=()=>{$("confirm").classList.add("hidden");submit(false)};
 async function submit(auto){
   if(submitting||!T) return;
-  submitting=true;clearTimeout(retryTimer);
-  $("submitBtn").disabled=true;$("submitErr").textContent=auto?"Time is up. Submitting your answers…":"Submitting…";
-  if(auto){$("confirm").classList.add("hidden");$("switchModal").classList.add("hidden")}
+  submitting=true;
+  $("submitBtn").disabled=true;$("timeUpBtn").disabled=true;$("submitErr").textContent="Submitting…";$("timeUpErr").textContent=auto?"Submitting…":"";
   try{
     const j=await post("/api/submit",{token:T.token,answers:T.answers,auto});
     clearInterval(tick);clearSession();
@@ -420,14 +450,14 @@ async function submit(auto){
     $("dScore").innerHTML=j.total!==undefined?`<div class="score">${j.percent}%</div><p class="sub">${j.total} / ${j.max} points (free-text answers will be reviewed by a marker)</p>`:"";
     $("dMailWarn").classList.toggle("hidden",!!j.emailed);
     receipt=j.receipt||"";$("dReceipt").classList.toggle("hidden",!receipt);
-    show("done");window.scrollTo(0,0);T=null;
+    $("timeUp").classList.add("hidden");show("done");window.scrollTo(0,0);T=null;
   }catch(err){
-    // Answers stay saved in this browser. After the time is up, keep retrying.
-    $("submitErr").textContent=err.message+" Your answers are still saved in this browser; "+(auto?"trying again in 15 seconds.":"please try again.");
-    $("submitBtn").disabled=false;
-    if(auto) retryTimer=setTimeout(()=>{submitting=false;submit(true)},15000);
+    // Answers stay saved in this browser, so the candidate can simply try again.
+    const msg=err.message+" Your answers are still saved in this browser; please try again.";
+    $("submitErr").textContent=msg;if(auto)$("timeUpErr").textContent=msg;
+    $("submitBtn").disabled=false;$("timeUpBtn").disabled=false;
   }
-  if(!auto||T===null) submitting=false;
+  submitting=false;
 }
 let receipt="";
 $("dDownload").onclick=()=>{
@@ -450,7 +480,7 @@ $("dDownload").onclick=()=>{
   if(!ok){clearSession();return}
   T={...saved,idx:Math.min(Math.max(0,saved.idx|0),saved.paper.length-1)};
   $("resumed").classList.remove("hidden");
-  enterTest(); // the clock submits straight away if the time and the extension have already run out
+  enterTest(); // if the time and the extension have already run out, the clock locks the answers and asks to submit
 })();
 </script>
 </body>
