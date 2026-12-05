@@ -9,10 +9,10 @@ A rotating 20-question test (14 multiple-choice + 6 free-text) that candidates t
 - **Candidates can change the assessment or level during the test** ("Change assessment" next to the timer). They get a new set of questions and their earlier answers are cleared, but the timer is **not** reset: the original server start time is kept in the signed token. Each change is recorded and listed in the result email (when, from what, to what) and in the logs (`TEST SWITCHED`); only the final paper is graded. Up to 10 changes per test.
 - **Grading happens on the server.** The browser never receives correct answers, explanations or marking keys.
 - **Time is measured on the server.** The start time sits inside an HMAC-signed token, so the candidate can't change it. Sessions expire after 3 hours.
-- **Optional exam schedule.** With `EXAM_SCHEDULE` set, only the listed email addresses can take the test, and only during their time slot in Sri Lanka time (Asia/Colombo). See **Scheduling who can take the test, and when** below.
+- **Optional exam schedule.** Only listed email addresses can take the test, and only during their time slot in Sri Lanka time (Asia/Colombo). Edit the slots on the admin page (`/admin.html`), or set `EXAM_SCHEDULE`. See **Scheduling who can take the test, and when** below.
 - **Email is verified before the test starts.** The candidate enters their name and email, receives a 6-digit code, and enters it to begin. The verified email appears in the result email (and as its Reply-To).
 - **Wrong addresses are caught before any email is sent.** Common typos get a "Did you mean …?" prompt (`gmial.com`, `.con`), and the domain must exist and accept email (DNS check). An optional Mailgun mailbox check can also reject addresses that don't exist.
-- No database is needed. It runs on Vercel's free (Hobby) plan with no npm dependencies.
+- No database is needed for the test itself. It runs on Vercel's free (Hobby) plan with no npm dependencies. Only the schedule editor needs storage: a free Upstash Redis database connected through Vercel.
 
 ```
 api/config.js    GET: tells the page whether email verification and the exam schedule are on, and which assessments/levels exist
@@ -22,6 +22,7 @@ api/switch.js    POST: changes the assessment or level during the test: new pape
 api/start.js     POST: takes the verified token plus the chosen assessment and level, creates a paper and returns a signed token plus questions (without answers)
 api/submit.js    POST: verifies the token, grades, emails the result via Mailgun, returns an encrypted result file
 api/admin.js     POST: opens a result file for the hiring team (used by admin.html)
+api/schedule.js  POST: loads and saves the exam schedule (used by admin.html)
 lib/bank.enc     Python question bank with answers, encrypted with TOKEN_SECRET (server only)
 lib/bank.js      decrypts and loads lib/bank.enc
 lib/bank-cpp.enc C++ question bank with answers and levels, encrypted with TOKEN_SECRET (server only)
@@ -33,12 +34,14 @@ scripts/bank.js  decrypt / encrypt / check / rekey the banks: `npm run bank:*`
 lib/paper.js     assessments and levels, paper builder, token signing, grading
 lib/verify-email.js  stateless code generation and checking
 lib/schedule.js      exam schedule: allowed email addresses and their time slots (Asia/Colombo)
+lib/store.js         Upstash Redis over REST: where the schedule edited on the admin page is saved
+lib/admin-auth.js    admin password check shared by api/admin.js and api/schedule.js
 lib/email-check.js   typo, domain (DNS) and optional Mailgun mailbox checks
 lib/mail.js      Mailgun sender (with retries)
 lib/receipt.js   encrypts and opens result files
 lib/report.js    builds the result report (email and admin view)
 public/index.html  candidate UI
-public/admin.html  result viewer for the hiring team
+public/admin.html  admin page for the hiring team: exam schedule editor and result viewer
 scripts/selftest.js  local test: `npm test`
 scripts/schedule-test.js  exam schedule test (runs without the real TOKEN_SECRET): `npm run test:schedule`
 ```
@@ -79,11 +82,12 @@ vercel --prod
 | `TOKEN_SECRET` | 32+ random characters | Required. Generate one with `openssl rand -hex 32`. |
 | `RESULTS_TIMEZONE` | `Asia/Colombo` | Time zone for the start and finish times in the email. |
 | `SHOW_SCORE_TO_CANDIDATE` | `true` / `false` | Whether the candidate sees their score after submitting. |
-| `ADMIN_PASSWORD` | 16+ random characters | Turns on the result viewer at `/admin.html`. Leave unset to keep it off. Generate one with `openssl rand -base64 18`. |
+| `ADMIN_PASSWORD` | 16+ random characters | Turns on the admin page at `/admin.html` (exam schedule editor and result viewer). Leave unset to keep it off. Generate one with `openssl rand -base64 18`. |
 | `EMAIL_VERIFICATION` | `on` / `off` | Defaults to `on`. Candidates must confirm their email with a code before starting. Set `off` to go back to name-only. |
 
 | `EMAIL_DOMAIN_CHECK` | `on` / `off` | Defaults to `on`. Rejects addresses whose domain doesn't exist or can't receive email. |
-| `EXAM_SCHEDULE` | `[{"start":"2026-12-10 09:00","end":"2026-12-10 12:00","emails":["a@example.com"]}]` | Optional. Only these addresses can take the test, during their slot (Asia/Colombo time). Leave unset to let anyone with a verified email in. Needs `EMAIL_VERIFICATION=on`. See below. |
+| `EXAM_SCHEDULE` | `[{"start":"2026-12-10 09:00","end":"2026-12-10 12:00","emails":["a@example.com"]}]` | Optional. Only these addresses can take the test, during their slot (Asia/Colombo time). Not needed if you use the admin page; a schedule saved there replaces it. Needs `EMAIL_VERIFICATION=on`. See below. |
+| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | set by Vercel | Storage for the schedule editor. Added automatically when you connect **Upstash for Redis** to the project (`UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` also work). Without them the editor is read-only. |
 | `MAILGUN_VALIDATION` | `on` / `off` | Defaults to `off`. Also asks Mailgun's Email Validation API whether the mailbox exists. Uses `MAILGUN_API_KEY`; validation is usually a paid Mailgun feature. If it's unavailable, candidates are let through and `MAILGUN VALIDATION UNAVAILABLE` is logged. |
 
 > **Email verification and the Mailgun sandbox:** a sandbox domain only delivers to *authorized recipients*, so candidates won't receive their codes. For real use, send from your own verified domain (see step 1). For a quick sandbox trial, add the test candidate's address as an authorized recipient, or set `EMAIL_VERIFICATION=off`.
@@ -110,7 +114,7 @@ The result file is encrypted with a key derived from `TOKEN_SECRET` (AES-256-GCM
 
 Failed Mailgun requests are retried automatically (up to 3 attempts) when the cause is temporary: network errors, timeouts, rate limits or Mailgun server errors. Configuration errors are not retried.
 
-The admin page has one password and no account lockout. Use a long random password, and consider adding `/api/admin` to your Vercel Firewall rate-limit rule, e.g. `^/api/(verify-email|start|admin)$`.
+The admin page has one password and no account lockout. Use a long random password, and consider adding `/api/admin` and `/api/schedule` to your Vercel Firewall rate-limit rule, e.g. `^/api/(verify-email|start|admin|schedule)$`.
 - Locally: `TOKEN_SECRET=… npm test` checks 1,000 generated Python papers, 1,000 Android/Kotlin papers and 1,000 C++ papers per level (including the 60/20/20 level mix), makes sure no answers reach the browser, confirms the email code is enforced, and confirms tampered tokens are rejected (Mailgun is stubbed).
 
 ## Notes and limits
@@ -125,26 +129,49 @@ The admin page has one password and no account lockout. Use a long random passwo
 
 ## Scheduling who can take the test, and when
 
-Set `EXAM_SCHEDULE` in Vercel to a JSON array of time slots. Each slot has a `start` and `end` time in **Sri Lanka time (Asia/Colombo, UTC+05:30)**, written `YYYY-MM-DD HH:MM` (24-hour clock), and the email addresses that may take the test in it:
+You can limit the test to invited candidates: each **slot** has a start, an end and a list of email addresses. A candidate can take the test only if their address is in a slot that is open right now. All times are **Sri Lanka time (Asia/Colombo, UTC+05:30)**, whatever time zone the server or your computer is in.
+
+### On the admin page (recommended)
+
+**One-time setup:**
+1. Set `ADMIN_PASSWORD` (see the environment variables above).
+2. In Vercel, open the project's **Storage** tab (or the Marketplace), create an **Upstash for Redis** database (the free plan is plenty) and connect it to this project. This adds `KV_REST_API_URL` and `KV_REST_API_TOKEN`.
+3. Redeploy.
+
+Then open `https://<your-site>/admin.html`, sign in, and use the **Exam schedule** tab:
+
+- **+ Add slot**, then set the start and end (Sri Lanka time), an optional name (e.g. "Batch 1") and the email addresses: one per line, or paste a comma-separated list. Upper/lower case and duplicates don't matter.
+- Each slot shows whether it is **Upcoming**, **Open now** or **Ended**. Use **Duplicate** for a similar slot, **Find** to see which slot an address is in, and **Hide ended slots** to tidy the list.
+- **Only scheduled candidates can take the test** switches the schedule on or off without losing the slots. When it's off, anyone who verifies their email can take the test.
+- **Save schedule** applies it at once; no redeploy is needed. Problems are pointed out before saving (an end before its start, an invalid address, a slot with no addresses).
+- If two people edit at the same time, the second save is refused rather than overwriting the first. Use **Discard changes** to load the latest version and redo your edits.
+
+Without storage, the tab is read-only and shows the `EXAM_SCHEDULE` slots, if any.
+
+### With an environment variable (alternative)
+
+Set `EXAM_SCHEDULE` to a JSON array of slots, written `YYYY-MM-DD HH:MM` (24-hour clock, Sri Lanka time), then redeploy:
 
 ```json
 [
-  { "start": "2026-12-10 09:00", "end": "2026-12-10 12:00", "emails": ["nimal@example.com", "kamala@example.com"] },
+  { "label": "Batch 1", "start": "2026-12-10 09:00", "end": "2026-12-10 12:00", "emails": ["nimal@example.com", "kamala@example.com"] },
   { "start": "2026-12-11 14:00", "end": "2026-12-11 17:00", "emails": ["sunil@example.com"] }
 ]
 ```
 
-Vercel accepts multi-line values, so you can paste it as shown. Redeploy after changing it.
+Once a schedule has been saved on the admin page, it is used instead and `EXAM_SCHEDULE` is ignored.
 
-- **Only listed addresses get in.** Anyone else is told their address isn't registered, and no code is emailed to them. Addresses are matched without regard to upper/lower case.
-- **Only inside the slot.** A candidate can request a code, enter it and start the test from `start` up to (not including) `end`. Before the slot they're told when it opens; after it, that it has ended. The check runs again at each step, so a code requested at 11:58 can't be used to start at 12:01.
+### How it works
+
+- **Only listed addresses get in.** Anyone else is told their address isn't registered, and no code is emailed to them.
+- **Only inside the slot.** A candidate can request a code, enter it and start the test from the start time up to (not including) the end time. Before the slot they're told when it opens; after it, that it has ended. The check runs again at each step, so a code requested at 11:58 can't be used to start at 12:01.
 - **Starting is what counts.** A test started inside the slot can still be finished and submitted after the slot ends (up to the 3-hour session limit), so no answers are lost. The result email shows the slot and, when it applies, a note such as `Submitted 12m 5s after the slot ended`. The candidate sees when their slot ends next to the timer.
 - An address can be in more than one slot (for a retake, or a second chance).
 - The slot is signed into the test token, so the browser can't change it.
-- The schedule needs email verification: with `EXAM_SCHEDULE` set and `EMAIL_VERIFICATION=off`, no test can be started.
-- If `EXAM_SCHEDULE` isn't valid JSON or a slot is malformed, **nobody** can start (it fails closed) and the Vercel logs show `EXAM SCHEDULE INVALID` with the problem. `npm run test:schedule` checks the schedule logic.
-- Refusals are logged as `SCHEDULE DENIED step=… reason=not-listed|early|ended|config email=…`.
-- Delete `EXAM_SCHEDULE` (or leave it empty) to turn the schedule off.
+- The schedule needs email verification: with the schedule on and `EMAIL_VERIFICATION=off`, no test can be started.
+- **It fails closed.** If the schedule is invalid or the storage can't be reached, **nobody** can start, and the Vercel logs show `EXAM SCHEDULE INVALID` with the problem (the admin page shows it too).
+- Logs: refusals are `SCHEDULE DENIED step=… reason=not-listed|early|ended|config email=…`; saves on the admin page are `SCHEDULE SAVED enabled=… slots=… emails=…`.
+- `npm run test:schedule` tests the schedule, the editor's API and the storage (with Upstash stubbed); it doesn't need the real `TOKEN_SECRET`.
 
 ## Editing the question bank
 

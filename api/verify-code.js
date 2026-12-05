@@ -13,7 +13,7 @@ module.exports = async (req, res) => {
     const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body || {};
     const v = checkChallenge(body.challenge, body.code);
     if (v.error) return res.status(400).json({ error: v.error });
-    const access = schedule.checkAccess(v.email);
+    const access = await schedule.checkAccess(v.email);
     if (!access.ok) {
       console.warn(`SCHEDULE DENIED step=verify-code reason=${access.reason} email=${v.email}`);
       return res.status(access.reason === "config" ? 503 : 403).json({ error: access.error, reason: "schedule" });

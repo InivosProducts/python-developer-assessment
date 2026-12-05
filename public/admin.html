@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Result Viewer</title>
+<title>Assessment Admin</title>
 <style>
-:root{--bg:#f7f7f5;--card:#fff;--ink:#1d1d1b;--mute:#6b6b66;--line:#e3e2dd;--acc:#2f5bd3;--acc-soft:#e8eefc;--ok:#1f7a4d;--ok-soft:#e5f4ec;--bad:#b3261e}
-@media (prefers-color-scheme:dark){:root{--bg:#161615;--card:#1f1f1e;--ink:#ecebe6;--mute:#a09f99;--line:#33332f;--acc:#7c9cf5;--acc-soft:#232c45;--ok:#5cc28f;--ok-soft:#1b3127;--bad:#f08a80}}
+:root{--bg:#f7f7f5;--card:#fff;--ink:#1d1d1b;--mute:#6b6b66;--line:#e3e2dd;--acc:#2f5bd3;--acc-soft:#e8eefc;--ok:#1f7a4d;--ok-soft:#e5f4ec;--bad:#b3261e;--bad-soft:#fbe9e7;--warn:#9a6700;--warn-soft:#fff4d6}
+@media (prefers-color-scheme:dark){:root{--bg:#161615;--card:#1f1f1e;--ink:#ecebe6;--mute:#a09f99;--line:#33332f;--acc:#7c9cf5;--acc-soft:#232c45;--ok:#5cc28f;--ok-soft:#1b3127;--bad:#f08a80;--bad-soft:#3a1f1c;--warn:#e3b341;--warn-soft:#3a3018}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 .wrap{max-width:860px;margin:0 auto;padding:28px 16px 80px}
@@ -26,50 +26,281 @@ button:disabled{opacity:.55;cursor:default}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:0 0 14px}
 .stat{background:var(--bg);border-radius:8px;padding:10px 12px}.stat b{display:block;font-size:1.2rem}.stat span{color:var(--mute);font-size:.85rem}
 iframe{width:100%;height:900px;border:1px solid var(--line);border-radius:8px;background:#fff}
+input[type=text],input[type=search],input[type=datetime-local]{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+input[type=datetime-local]{color-scheme:light dark}
+.tabs{display:flex;gap:6px;margin:0 0 14px;border-bottom:1px solid var(--line)}
+.tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;padding:8px 14px;color:var(--mute)}
+.tabs button[aria-selected=true]{border-bottom-color:var(--acc);color:var(--ink);font-weight:600}
+.note{padding:10px 12px;border-radius:8px;background:var(--warn-soft);color:var(--warn);font-size:.92rem;margin:0 0 12px}
+.note.bad{background:var(--bad-soft);color:var(--bad)}
+.switch{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border:1px solid var(--line);border-radius:10px;margin:0 0 14px;cursor:pointer}
+.switch input{margin-top:5px;width:18px;height:18px}.switch small{display:block;color:var(--mute)}
+.slot{border:1px solid var(--line);border-radius:10px;padding:14px;margin:0 0 10px;background:var(--card)}
+.slot.ended{opacity:.7}
+.slot .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 10px}
+.slot .grid label,.slot>label{font-size:.85rem;color:var(--mute);display:block}
+.slot .grid input{width:100%;margin-top:3px}
+.slot textarea{min-height:80px;margin-top:3px}
+.slot .head{display:flex;gap:8px;align-items:center;margin:0 0 10px}
+.slot .head input{flex:1;font-weight:600}
+.pill{font-size:.75rem;padding:2px 9px;border-radius:99px;font-weight:600;white-space:nowrap}
+.pill.open{background:var(--ok-soft);color:var(--ok)}.pill.soon{background:var(--acc-soft);color:var(--acc)}.pill.ended{background:var(--line);color:var(--mute)}.pill.bad{background:var(--bad-soft);color:var(--bad)}
+.slot .foot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;font-size:.85rem;color:var(--mute)}
+button.small{font-size:.85rem;padding:4px 10px}
+button.danger{color:var(--bad)}
+.savebar{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:12px 0;margin-top:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.mute{color:var(--mute);font-size:.9rem}
+mark{background:var(--warn-soft);color:inherit;border-radius:3px}
+@media (max-width:560px){.slot .grid{grid-template-columns:1fr}}
 .hidden{display:none !important}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>Result viewer</h1>
-  <p class="sub">Open a candidate's result file to see their full result, for example when the result email didn't arrive.</p>
+  <h1>Assessment admin</h1>
+  <p class="sub">Manage who can take the test and when, and open candidates' result files.</p>
 
-  <form class="card" id="form">
+  <form class="card" id="login">
     <label class="f" for="pw">Admin password</label>
-    <input type="password" id="pw" autocomplete="current-password" required>
-    <label class="f" for="file" style="margin-top:14px">Result file</label>
-    <input type="file" id="file" accept=".txt,text/plain">
-    <p class="sub" style="margin:8px 0 6px;font-size:.9rem">Or paste the file's contents, or the <code>RESULT FILE: PDA1.…</code> line from the Vercel logs:</p>
-    <textarea id="paste" placeholder="PDA1.…"></textarea>
-    <div class="row" style="margin-top:12px"><button class="primary" id="viewBtn" type="submit">Open result</button></div>
-    <div class="err" id="err"></div>
+    <div class="row"><input type="password" id="pw" autocomplete="current-password" required style="flex:1;min-width:220px"><button class="primary" id="loginBtn" type="submit">Sign in</button></div>
+    <div class="err" id="loginErr"></div>
   </form>
 
-  <div class="card hidden" id="out">
-    <div class="stats">
-      <div class="stat"><span>Candidate</span><b id="oName"></b></div>
-      <div class="stat"><span>Score</span><b id="oScore"></b></div>
-      <div class="stat"><span>Submitted</span><b id="oWhen" style="font-size:1rem"></b></div>
+  <div id="app" class="hidden">
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" id="tabSched" aria-selected="true">Exam schedule</button>
+      <button type="button" role="tab" id="tabResult" aria-selected="false">Result viewer</button>
     </div>
-    <div class="row" style="margin-bottom:12px">
-      <button id="resendBtn" type="button">Email this result again</button>
-      <button id="saveBtn" type="button">Download report (HTML)</button>
-    </div>
-    <div class="msg" id="msg"></div>
-    <iframe id="frame" sandbox title="Result report"></iframe>
+
+    <section id="sched">
+      <div class="card">
+        <div class="row" style="justify-content:space-between;margin:0 0 10px">
+          <h2 style="margin:0">Exam schedule</h2>
+          <span class="mute">Sri Lanka time now: <b id="nowLk"></b></span>
+        </div>
+        <p class="mute" style="margin:0 0 12px">Only the email addresses in a slot can take the test, and only between its start and end. All times are <b>Sri Lanka time (Asia/Colombo)</b>, whatever time zone this computer is in. A test started inside a slot can still be submitted after it ends; the result email notes how late.</p>
+        <div id="schedNotes"></div>
+        <label class="switch"><input type="checkbox" id="enabled"><span><b>Only scheduled candidates can take the test</b><small id="enabledHelp"></small></span></label>
+        <div class="row" style="margin:0 0 12px">
+          <input type="search" id="find" placeholder="Find an email or slot name" aria-label="Find an email or slot name" style="flex:1;min-width:200px">
+          <label class="mute" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="hideEnded"> Hide ended slots</label>
+        </div>
+        <div id="slots"></div>
+        <p class="mute hidden" id="noSlots" style="margin:4px 0 12px">No slots yet.</p>
+        <button type="button" id="addSlot">+ Add slot</button>
+        <div class="savebar">
+          <button class="primary" id="saveBtn" type="button">Save schedule</button>
+          <button id="revertBtn" type="button">Discard changes</button>
+          <span class="mute" id="saveState"></span>
+        </div>
+        <div class="err" id="schedErr"></div>
+        <div class="msg" id="schedMsg"></div>
+      </div>
+    </section>
+
+    <section id="results" class="hidden">
+      <form class="card" id="form">
+        <h2>Result viewer</h2>
+        <p class="sub" style="margin:0 0 12px">Open a candidate's result file to see their full result, for example when the result email didn't arrive.</p>
+        <label class="f" for="file">Result file</label>
+        <input type="file" id="file" accept=".txt,text/plain">
+        <p class="sub" style="margin:8px 0 6px;font-size:.9rem">Or paste the file's contents, or the <code>RESULT FILE: PDA1.…</code> line from the Vercel logs:</p>
+        <textarea id="paste" placeholder="PDA1.…"></textarea>
+        <div class="row" style="margin-top:12px"><button class="primary" id="viewBtn" type="submit">Open result</button></div>
+        <div class="err" id="err"></div>
+      </form>
+
+      <div class="card hidden" id="out">
+        <div class="stats">
+          <div class="stat"><span>Candidate</span><b id="oName"></b></div>
+          <div class="stat"><span>Score</span><b id="oScore"></b></div>
+          <div class="stat"><span>Submitted</span><b id="oWhen" style="font-size:1rem"></b></div>
+        </div>
+        <div class="row" style="margin-bottom:12px">
+          <button id="resendBtn" type="button">Email this result again</button>
+          <button id="dlBtn" type="button">Download report (HTML)</button>
+        </div>
+        <div class="msg" id="msg"></div>
+        <iframe id="frame" sandbox title="Result report"></iframe>
+      </div>
+    </section>
   </div>
 </div>
 <script>
 const $=id=>document.getElementById(id);
-let current=null,text="";
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let password="";
 
-async function call(action){
-  const r=await fetch("/api/admin",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:$("pw").value,receipt:text,action})});
+async function api(url,data){
+  const r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password,...data})});
   const j=await r.json().catch(()=>({}));
-  if(!r.ok) throw new Error(j.error||"Something went wrong ("+r.status+").");
+  if(!r.ok) throw Object.assign(new Error(j.error||"Something went wrong ("+r.status+")."),{status:r.status});
   return j;
 }
 
+// ---- Sign in (checks the password by loading the schedule) ----
+$("login").addEventListener("submit",async e=>{
+  e.preventDefault();$("loginErr").textContent="";$("loginBtn").disabled=true;
+  password=$("pw").value;
+  try{showSchedule(await api("/api/schedule",{action:"get"}));$("login").classList.add("hidden");$("app").classList.remove("hidden")}
+  catch(err){$("loginErr").textContent=err.message;password=""}
+  $("loginBtn").disabled=false;
+});
+function tab(which){
+  $("tabSched").setAttribute("aria-selected",which==="sched");$("tabResult").setAttribute("aria-selected",which!=="sched");
+  $("sched").classList.toggle("hidden",which!=="sched");$("results").classList.toggle("hidden",which==="sched");
+}
+$("tabSched").onclick=()=>tab("sched");$("tabResult").onclick=()=>tab("results");
+
+// ---- Exam schedule ----
+// Slot times are Sri Lanka wall-clock strings ("2026-12-10 09:00"); <input type=datetime-local> shows them
+// as-is, so this computer's own time zone never changes them.
+const TZ="Asia/Colombo";
+let loaded=null,slots=[],editable=false,dirty=false,nextId=1;
+function lkNow(){ // current Sri Lanka time as "YYYY-MM-DD HH:MM"
+  const p=Object.fromEntries(new Intl.DateTimeFormat("en-GB",{timeZone:TZ,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date()).map(x=>[x.type,x.value]));
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
+}
+function pretty(v){ // "2026-12-10 09:00" -> "Thu 10 Dec 2026, 09:00"
+  if(!v) return "";const [d,t]=v.split(" ");const [y,m,dd]=d.split("-").map(Number);
+  const dt=new Date(Date.UTC(y,m-1,dd));
+  return dt.toLocaleDateString("en-GB",{timeZone:"UTC",weekday:"short",day:"numeric",month:"short",year:"numeric"})+", "+t;
+}
+const toInput=v=>(v||"").replace(" ","T"), fromInput=v=>(v||"").replace("T"," ");
+const parseEmails=t=>[...new Set(String(t).split(/[\s,;]+/).map(x=>x.trim().toLowerCase()).filter(Boolean))];
+const EMAIL_RE=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+function tick(){$("nowLk").textContent=pretty(lkNow());}
+setInterval(()=>{tick();if(!$("app").classList.contains("hidden"))refreshStatus()},30000);tick();
+
+function showSchedule(j){
+  loaded=j;editable=!!j.storage;dirty=false;
+  slots=(j.slots||[]).map(s=>({id:nextId++,label:s.label||"",start:s.start,end:s.end,emails:s.emails.join("\n")}))
+    .sort((a,b)=>a.start.localeCompare(b.start));
+  $("enabled").checked=!!j.enabled;
+  const notes=[];
+  if(j.error) notes.push(`<div class="note bad"><b>The schedule in use has a problem, so nobody can start the test:</b> ${esc(j.error)}</div>`);
+  if(!j.storage) notes.push(`<div class="note"><b>Read-only:</b> saving needs storage. In Vercel, open the project's <b>Storage</b> tab (or the Marketplace), add <b>Upstash for Redis</b> (free) and connect it to this project, then redeploy. ${j.source==="env"?"The slots below come from the <code>EXAM_SCHEDULE</code> environment variable.":""}</div>`);
+  else if(j.source==="env") notes.push(`<div class="note">These slots come from the <code>EXAM_SCHEDULE</code> environment variable. Once you save here, the saved schedule is used instead and <code>EXAM_SCHEDULE</code> is ignored.</div>`);
+  $("schedNotes").innerHTML=notes.join("");
+  ["enabled","addSlot","saveBtn","revertBtn"].forEach(id=>$(id).disabled=!editable);
+  renderSlots();updateSaveState();
+}
+
+function slotStatus(s){
+  if(!s.start||!s.end) return {cls:"bad",txt:"Incomplete"};
+  if(s.end<=s.start) return {cls:"bad",txt:"End is before start"};
+  const now=lkNow();
+  if(now>=s.end) return {cls:"ended",txt:"Ended"};
+  if(now>=s.start) return {cls:"open",txt:"Open now"};
+  return {cls:"soon",txt:"Upcoming"};
+}
+function slotProblem(s){
+  const em=parseEmails(s.emails),bad=em.find(e=>!EMAIL_RE.test(e));
+  if(!s.start||!s.end) return "Set a start and an end.";
+  if(s.end<=s.start) return "The end must be after the start.";
+  if(!em.length) return "Add at least one email address.";
+  if(bad) return `"${bad}" is not a valid email address.`;
+  return "";
+}
+
+function renderSlots(){
+  const q=$("find").value.trim().toLowerCase(),hide=$("hideEnded").checked;
+  const box=$("slots");box.innerHTML="";let shown=0;
+  slots.forEach((s,i)=>{
+    const st=slotStatus(s);
+    if(hide&&st.cls==="ended") return;
+    if(q&&!(s.label.toLowerCase().includes(q)||s.emails.toLowerCase().includes(q))) return;
+    shown++;
+    const el=document.createElement("div");el.className="slot"+(st.cls==="ended"?" ended":"");el.dataset.id=s.id;
+    const n=parseEmails(s.emails).length;
+    const hit=q?parseEmails(s.emails).filter(e=>e.includes(q)):[];
+    el.innerHTML=`<div class="head"><input type="text" data-k="label" placeholder="Slot ${i+1} name (optional, e.g. Batch 1)" maxlength="100" value="${esc(s.label)}" aria-label="Slot name"><span class="pill ${st.cls}" data-pill>${st.txt}</span></div>
+<div class="grid"><label>Start (Sri Lanka time)<input type="datetime-local" data-k="start" value="${esc(toInput(s.start))}"></label><label>End (Sri Lanka time)<input type="datetime-local" data-k="end" value="${esc(toInput(s.end))}"></label></div>
+<label>Email addresses (one per line, or separated by commas)<textarea data-k="emails" spellcheck="false" placeholder="candidate1@example.com&#10;candidate2@example.com">${esc(s.emails)}</textarea></label>
+${hit.length?`<div class="mute" style="margin-top:4px">Matches: ${hit.map(h=>`<mark>${esc(h)}</mark>`).join(", ")}</div>`:""}
+<div class="foot"><span data-info>${n} address${n===1?"":"es"}${s.start&&s.end?` · ${esc(pretty(s.start))} to ${esc(pretty(s.end))}`:""}</span><span class="err" data-prob style="margin:0"></span>
+<span class="row" style="gap:6px"><button type="button" class="small" data-act="dup">Duplicate</button><button type="button" class="small danger" data-act="del">Remove</button></span></div>`;
+    el.querySelectorAll("input,textarea,button").forEach(x=>x.disabled=!editable);
+    box.appendChild(el);
+  });
+  $("noSlots").classList.toggle("hidden",slots.length>0);
+  if(slots.length&&!shown) box.innerHTML=`<p class="mute">No slots match.</p>`;
+}
+// Edits update the model in place (no re-render, so typing isn't interrupted).
+$("slots").addEventListener("input",e=>{
+  const k=e.target.dataset.k;if(!k)return;
+  const card=e.target.closest(".slot"),s=slots.find(x=>x.id===+card.dataset.id);
+  s[k]=k==="start"||k==="end"?fromInput(e.target.value):e.target.value;
+  const st=slotStatus(s),pill=card.querySelector("[data-pill]");pill.className="pill "+st.cls;pill.textContent=st.txt;
+  const n=parseEmails(s.emails).length;
+  card.querySelector("[data-info]").textContent=`${n} address${n===1?"":"es"}${s.start&&s.end?` · ${pretty(s.start)} to ${pretty(s.end)}`:""}`;
+  card.querySelector("[data-prob]").textContent="";
+  markDirty();
+});
+$("slots").addEventListener("click",e=>{
+  const act=e.target.dataset.act;if(!act)return;
+  const id=+e.target.closest(".slot").dataset.id,i=slots.findIndex(x=>x.id===id),s=slots[i];
+  if(act==="del"){
+    if(parseEmails(s.emails).length&&!confirm(`Remove ${s.label||"this slot"} and its ${parseEmails(s.emails).length} address(es)?`))return;
+    slots.splice(i,1);
+  }
+  if(act==="dup") slots.splice(i+1,0,{...s,id:nextId++,label:s.label?s.label+" (copy)":""});
+  renderSlots();markDirty();
+});
+$("addSlot").onclick=()=>{
+  // Default: the next full hour today (Sri Lanka time), for 3 hours.
+  const now=lkNow(),[d,t]=now.split(" ");const base=new Date(d+"T"+t.slice(0,2)+":00:00Z");base.setUTCHours(base.getUTCHours()+1);
+  const f=x=>x.toISOString().slice(0,16).replace("T"," ");const end=new Date(base);end.setUTCHours(end.getUTCHours()+3);
+  slots.push({id:nextId++,label:"",start:f(base),end:f(end),emails:""});
+  $("find").value="";$("hideEnded").checked=false;renderSlots();markDirty();
+  const last=$("slots").lastElementChild;last.scrollIntoView({behavior:"smooth",block:"center"});last.querySelector("textarea").focus();
+};
+$("find").addEventListener("input",renderSlots);$("hideEnded").addEventListener("change",renderSlots);
+$("enabled").addEventListener("change",()=>{markDirty();updateHelp()});
+function updateHelp(){
+  $("enabledHelp").textContent=$("enabled").checked
+    ?"On: only the addresses below can start the test, and only during their slot."
+    :"Off: anyone who verifies their email can take the test at any time. The slots are kept for later.";
+}
+function refreshStatus(){document.querySelectorAll("#slots .slot").forEach(card=>{const s=slots.find(x=>x.id===+card.dataset.id);if(!s)return;const st=slotStatus(s),p=card.querySelector("[data-pill]");p.className="pill "+st.cls;p.textContent=st.txt})}
+function markDirty(){dirty=true;$("schedMsg").textContent="";updateSaveState()}
+function updateSaveState(){
+  updateHelp();
+  const total=new Set(slots.flatMap(s=>parseEmails(s.emails))).size;
+  const saved=loaded&&loaded.updatedAt?"Last saved "+new Date(loaded.updatedAt).toLocaleString("en-GB",{timeZone:TZ,dateStyle:"medium",timeStyle:"short"})+" (Sri Lanka time)":(loaded&&loaded.source==="env"?"Not saved here yet":"");
+  $("saveState").textContent=`${slots.length} slot${slots.length===1?"":"s"}, ${total} address${total===1?"":"es"}. `+(dirty?"Unsaved changes.":saved);
+}
+window.addEventListener("beforeunload",e=>{if(dirty){e.preventDefault();e.returnValue=""}});
+
+$("revertBtn").onclick=async()=>{
+  if(dirty&&!confirm("Discard your unsaved changes?"))return;
+  $("schedErr").textContent="";
+  try{showSchedule(await api("/api/schedule",{action:"get"}));$("schedMsg").textContent="Reloaded the saved schedule."}catch(err){$("schedErr").textContent=err.message}
+};
+$("saveBtn").onclick=async()=>{
+  $("schedErr").textContent="";$("schedMsg").textContent="";
+  // Check every slot first and point at the first problem.
+  for(const s of slots){
+    const p=slotProblem(s);
+    if(p){
+      $("find").value="";$("hideEnded").checked=false;renderSlots();
+      const card=document.querySelector(`.slot[data-id="${s.id}"]`);card.querySelector("[data-prob]").textContent=p;
+      card.scrollIntoView({behavior:"smooth",block:"center"});$("schedErr").textContent=`${s.label||"Slot "+(slots.indexOf(s)+1)}: ${p}`;return;
+    }
+  }
+  if($("enabled").checked&&!slots.length&&!confirm("The schedule is on but has no slots, so nobody will be able to start the test. Save anyway?"))return;
+  $("saveBtn").disabled=true;
+  try{
+    const j=await api("/api/schedule",{action:"save",enabled:$("enabled").checked,updatedAt:loaded.updatedAt,
+      slots:slots.map(s=>({label:s.label.trim()||undefined,start:s.start,end:s.end,emails:parseEmails(s.emails)}))});
+    showSchedule(j);$("schedMsg").textContent="Saved. Candidates are checked against this schedule from now on.";
+  }catch(err){$("schedErr").textContent=err.message+(err.status===409?" (Use “Discard changes” to load the latest version.)":"")}
+  $("saveBtn").disabled=!editable;
+};
+
+// ---- Result viewer ----
+let current=null,text="";
+const call=action=>api("/api/admin",{receipt:text,action});
 $("form").addEventListener("submit",async e=>{
   e.preventDefault();$("err").textContent="";$("msg").textContent="";
   const f=$("file").files[0];
@@ -86,15 +317,13 @@ $("form").addEventListener("submit",async e=>{
   }catch(err){$("err").textContent=err.message;$("out").classList.add("hidden")}
   $("viewBtn").disabled=false;
 });
-
 $("resendBtn").onclick=async()=>{
   $("resendBtn").disabled=true;$("msg").textContent="Sending…";
   try{const j=await call("resend");$("msg").textContent="Sent to the results inbox (Mailgun id "+j.id+").";}
   catch(err){$("msg").textContent="";$("err").textContent=err.message;$("form").scrollIntoView()}
   $("resendBtn").disabled=false;
 };
-
-$("saveBtn").onclick=()=>{
+$("dlBtn").onclick=()=>{
   const a=document.createElement("a");
   a.href=URL.createObjectURL(new Blob([`<!doctype html><meta charset="utf-8"><title>${current.subject.replace(/</g,"&lt;")}</title>`+current.html],{type:"text/html"}));
   a.download="result-"+current.name.toLowerCase().replace(/[^a-z0-9]+/g,"-")+".html";

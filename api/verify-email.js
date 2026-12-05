@@ -22,7 +22,7 @@ module.exports = async (req, res) => {
     if (!email) return res.status(400).json({ error: "Please enter a valid email address." });
 
     // Exam schedule (EXAM_SCHEDULE): only listed addresses, only during their slot. Checked before any email is sent.
-    const access = schedule.checkAccess(email);
+    const access = await schedule.checkAccess(email);
     if (!access.ok) {
       console.warn(`SCHEDULE DENIED step=verify-email reason=${access.reason} email=${email}`);
       return res.status(access.reason === "config" ? 503 : 403).json({ error: access.error, reason: "schedule" });

@@ -18,7 +18,7 @@ module.exports = async (req, res) => {
     const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body || {};
     let name, email = null;
     // The exam schedule is checked by email address, so it needs email verification.
-    if (schedule.isEnabled() && !isEnabled()) {
+    if ((await schedule.isEnabled()) && !isEnabled()) {
       console.error("EXAM SCHEDULE NEEDS EMAIL VERIFICATION: EXAM_SCHEDULE is set but EMAIL_VERIFICATION=off");
       return res.status(503).json({ error: "The assessment schedule is not set up correctly. Please contact the hiring team." });
     }
@@ -32,7 +32,7 @@ module.exports = async (req, res) => {
     }
 
     // Checked again here: the verified token lasts an hour, and the slot may have closed since the code was entered.
-    const access = schedule.checkAccess(email);
+    const access = await schedule.checkAccess(email);
     if (!access.ok) {
       console.warn(`SCHEDULE DENIED step=start reason=${access.reason} email=${email}`);
       return res.status(access.reason === "config" ? 503 : 403).json({ error: access.error, reason: "schedule" });

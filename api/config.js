@@ -6,5 +6,5 @@ const schedule = require("../lib/schedule");
 
 module.exports = async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
-  return res.status(200).json({ emailVerification: isEnabled(), scheduled: schedule.isEnabled(), timezone: schedule.TIMEZONE, assessments: trackList() });
+  return res.status(200).json({ emailVerification: isEnabled(), scheduled: await schedule.isEnabled().catch(() => true), timezone: schedule.TIMEZONE, assessments: trackList() });
 };
