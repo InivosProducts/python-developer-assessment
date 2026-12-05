@@ -4,10 +4,12 @@
 //   ->  { token, paper, startedAt, name, email, track, level, title }
 // track is "python" (default) or "cpp"; level ("beginner" | "intermediate" | "advanced") is required for C++ only.
 // The token is HMAC-signed and carries the candidate name, verified email, assessment, level, paper seed and
-// server start time, so none of them can be changed by the browser.
+// server start time, so none of them can be changed by the browser. When EXAM_SCHEDULE is set (lib/schedule.js), the
+// email must be listed and the test must start inside its time slot; the slot is signed into the token as well.
 const crypto = require("crypto");
 const { buildPaper, publicPaper, sign, normaliseChoice, TRACKS, LEVEL_LABELS } = require("../lib/paper");
 const { isEnabled, checkChallenge, checkVerified } = require("../lib/verify-email");
+const schedule = require("../lib/schedule");
 
 module.exports = async (req, res) => {
   if (req.method !== "POST") return res.status(405).json({ error: "Use POST" });
@@ -15,6 +17,11 @@ module.exports = async (req, res) => {
   try {
     const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body || {};
     let name, email = null;
+    // The exam schedule is checked by email address, so it needs email verification.
+    if (schedule.isEnabled() && !isEnabled()) {
+      console.error("EXAM SCHEDULE NEEDS EMAIL VERIFICATION: EXAM_SCHEDULE is set but EMAIL_VERIFICATION=off");
+      return res.status(503).json({ error: "The assessment schedule is not set up correctly. Please contact the hiring team." });
+    }
     if (isEnabled()) {
       const v = body.verified ? checkVerified(body.verified) : checkChallenge(body.challenge, body.code);
       if (v.error) return res.status(400).json({ error: v.error, reverify: !!body.verified });
@@ -24,6 +31,14 @@ module.exports = async (req, res) => {
       if (name.length < 2) return res.status(400).json({ error: "Please enter your full name." });
     }
 
+    // Checked again here: the verified token lasts an hour, and the slot may have closed since the code was entered.
+    const access = schedule.checkAccess(email);
+    if (!access.ok) {
+      console.warn(`SCHEDULE DENIED step=start reason=${access.reason} email=${email}`);
+      return res.status(access.reason === "config" ? 503 : 403).json({ error: access.error, reason: "schedule" });
+    }
+    const slot = access.slot || undefined;
+
     const choice = normaliseChoice(body.track, body.level);
     if (!choice) {
       const t = TRACKS[body.track];
@@ -32,10 +47,10 @@ module.exports = async (req, res) => {
     const { track, level } = choice;
     const seed = crypto.randomInt(100000, 1000000);
     const startedAt = Date.now();
-    const token = sign({ typ: "test", name, email, track, level, seed, startedAt });
-    console.log(`TEST STARTED name="${name}" email=${email || "-"} assessment=${track}${level ? "/" + level : ""} paper=${seed}`);
+    const token = sign({ typ: "test", name, email, track, level, seed, startedAt, slot });
+    console.log(`TEST STARTED name="${name}" email=${email || "-"} assessment=${track}${level ? "/" + level : ""} paper=${seed}${slot ? " slot_end=" + new Date(slot.end).toISOString() : ""}`);
     return res.status(200).json({
-      token, startedAt, name, email, track, level,
+      token, startedAt, name, email, track, level, slotEnd: slot ? slot.end : null,
       title: TRACKS[track].title, levelLabel: level ? LEVEL_LABELS[level] : null,
       paper: publicPaper(buildPaper(seed, track, level)),
     });

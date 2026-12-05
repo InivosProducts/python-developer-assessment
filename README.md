@@ -9,12 +9,13 @@ A rotating 20-question test (14 multiple-choice + 6 free-text) that candidates t
 - **Candidates can change the assessment or level during the test** ("Change assessment" next to the timer). They get a new set of questions and their earlier answers are cleared, but the timer is **not** reset: the original server start time is kept in the signed token. Each change is recorded and listed in the result email (when, from what, to what) and in the logs (`TEST SWITCHED`); only the final paper is graded. Up to 10 changes per test.
 - **Grading happens on the server.** The browser never receives correct answers, explanations or marking keys.
 - **Time is measured on the server.** The start time sits inside an HMAC-signed token, so the candidate can't change it. Sessions expire after 3 hours.
+- **Optional exam schedule.** With `EXAM_SCHEDULE` set, only the listed email addresses can take the test, and only during their time slot in Sri Lanka time (Asia/Colombo). See **Scheduling who can take the test, and when** below.
 - **Email is verified before the test starts.** The candidate enters their name and email, receives a 6-digit code, and enters it to begin. The verified email appears in the result email (and as its Reply-To).
 - **Wrong addresses are caught before any email is sent.** Common typos get a "Did you mean …?" prompt (`gmial.com`, `.con`), and the domain must exist and accept email (DNS check). An optional Mailgun mailbox check can also reject addresses that don't exist.
 - No database is needed. It runs on Vercel's free (Hobby) plan with no npm dependencies.
 
 ```
-api/config.js    GET: tells the page whether email verification is on, and which assessments/levels exist
+api/config.js    GET: tells the page whether email verification and the exam schedule are on, and which assessments/levels exist
 api/verify-email.js  POST: emails a 6-digit code and returns a signed challenge token
 api/verify-code.js   POST: checks the code and returns a signed "verified" token (valid 1 hour)
 api/switch.js    POST: changes the assessment or level during the test: new paper, same start time
@@ -31,6 +32,7 @@ lib/bank-crypto.js  bank encryption (AES-256-GCM)
 scripts/bank.js  decrypt / encrypt / check / rekey the banks: `npm run bank:*`
 lib/paper.js     assessments and levels, paper builder, token signing, grading
 lib/verify-email.js  stateless code generation and checking
+lib/schedule.js      exam schedule: allowed email addresses and their time slots (Asia/Colombo)
 lib/email-check.js   typo, domain (DNS) and optional Mailgun mailbox checks
 lib/mail.js      Mailgun sender (with retries)
 lib/receipt.js   encrypts and opens result files
@@ -38,6 +40,7 @@ lib/report.js    builds the result report (email and admin view)
 public/index.html  candidate UI
 public/admin.html  result viewer for the hiring team
 scripts/selftest.js  local test: `npm test`
+scripts/schedule-test.js  exam schedule test (runs without the real TOKEN_SECRET): `npm run test:schedule`
 ```
 
 ## 1. Set up Mailgun (free)
@@ -80,6 +83,7 @@ vercel --prod
 | `EMAIL_VERIFICATION` | `on` / `off` | Defaults to `on`. Candidates must confirm their email with a code before starting. Set `off` to go back to name-only. |
 
 | `EMAIL_DOMAIN_CHECK` | `on` / `off` | Defaults to `on`. Rejects addresses whose domain doesn't exist or can't receive email. |
+| `EXAM_SCHEDULE` | `[{"start":"2026-12-10 09:00","end":"2026-12-10 12:00","emails":["a@example.com"]}]` | Optional. Only these addresses can take the test, during their slot (Asia/Colombo time). Leave unset to let anyone with a verified email in. Needs `EMAIL_VERIFICATION=on`. See below. |
 | `MAILGUN_VALIDATION` | `on` / `off` | Defaults to `off`. Also asks Mailgun's Email Validation API whether the mailbox exists. Uses `MAILGUN_API_KEY`; validation is usually a paid Mailgun feature. If it's unavailable, candidates are let through and `MAILGUN VALIDATION UNAVAILABLE` is logged. |
 
 > **Email verification and the Mailgun sandbox:** a sandbox domain only delivers to *authorized recipients*, so candidates won't receive their codes. For real use, send from your own verified domain (see step 1). For a quick sandbox trial, add the test candidate's address as an authorized recipient, or set `EMAIL_VERIFICATION=off`.
@@ -118,6 +122,29 @@ The admin page has one password and no account lockout. Use a long random passwo
 - Because nothing is stored, the server can't count wrong guesses or rate-limit code requests per address. The 15-minute expiry and 1-in-a-million code keep guessing impractical; if you see abuse, add Vercel's Firewall rate limiting on `/api/verify-email`, `/api/verify-code` and `/api/start`.
 - With no database there's no single-use enforcement. A candidate could restart and get a new paper, but each attempt is emailed with its own timestamps, so restarts are visible.
 - To edit questions, see **Editing the question bank** below. Each module needs at least 3 multiple-choice and 1 free-text question. Every C++ question needs `lv: "beginner" | "intermediate" | "advanced" | "expert"`, and the C++ bank must be able to build papers at every level (`bank:encrypt` checks this).
+
+## Scheduling who can take the test, and when
+
+Set `EXAM_SCHEDULE` in Vercel to a JSON array of time slots. Each slot has a `start` and `end` time in **Sri Lanka time (Asia/Colombo, UTC+05:30)**, written `YYYY-MM-DD HH:MM` (24-hour clock), and the email addresses that may take the test in it:
+
+```json
+[
+  { "start": "2026-12-10 09:00", "end": "2026-12-10 12:00", "emails": ["nimal@example.com", "kamala@example.com"] },
+  { "start": "2026-12-11 14:00", "end": "2026-12-11 17:00", "emails": ["sunil@example.com"] }
+]
+```
+
+Vercel accepts multi-line values, so you can paste it as shown. Redeploy after changing it.
+
+- **Only listed addresses get in.** Anyone else is told their address isn't registered, and no code is emailed to them. Addresses are matched without regard to upper/lower case.
+- **Only inside the slot.** A candidate can request a code, enter it and start the test from `start` up to (not including) `end`. Before the slot they're told when it opens; after it, that it has ended. The check runs again at each step, so a code requested at 11:58 can't be used to start at 12:01.
+- **Starting is what counts.** A test started inside the slot can still be finished and submitted after the slot ends (up to the 3-hour session limit), so no answers are lost. The result email shows the slot and, when it applies, a note such as `Submitted 12m 5s after the slot ended`. The candidate sees when their slot ends next to the timer.
+- An address can be in more than one slot (for a retake, or a second chance).
+- The slot is signed into the test token, so the browser can't change it.
+- The schedule needs email verification: with `EXAM_SCHEDULE` set and `EMAIL_VERIFICATION=off`, no test can be started.
+- If `EXAM_SCHEDULE` isn't valid JSON or a slot is malformed, **nobody** can start (it fails closed) and the Vercel logs show `EXAM SCHEDULE INVALID` with the problem. `npm run test:schedule` checks the schedule logic.
+- Refusals are logged as `SCHEDULE DENIED step=… reason=not-listed|early|ended|config email=…`.
+- Delete `EXAM_SCHEDULE` (or leave it empty) to turn the schedule off.
 
 ## Editing the question bank
 

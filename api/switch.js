@@ -30,11 +30,11 @@ module.exports = async (req, res) => {
 
     const seed = crypto.randomInt(100000, 1000000);
     const history = switches.concat([{ from: from.track, fromLevel: from.level, fromSeed: t.seed, to: to.track, toLevel: to.level, at: now }]);
-    const token = sign({ typ: "test", name: t.name, email: t.email, track: to.track, level: to.level, seed, startedAt: t.startedAt, switches: history });
+    const token = sign({ typ: "test", name: t.name, email: t.email, track: to.track, level: to.level, seed, startedAt: t.startedAt, slot: t.slot, switches: history });
     const label = (c) => c.track + (c.level ? "/" + c.level : "");
     console.log(`TEST SWITCHED name="${t.name}" email=${t.email || "-"} from=${label(from)} to=${label(to)} paper=${seed} switches=${history.length}`);
     return res.status(200).json({
-      token, startedAt: t.startedAt, name: t.name, email: t.email, track: to.track, level: to.level,
+      token, startedAt: t.startedAt, name: t.name, email: t.email, track: to.track, level: to.level, slotEnd: t.slot ? t.slot.end : null,
       title: TRACKS[to.track].title, levelLabel: to.level ? LEVEL_LABELS[to.level] : null, switches: history.length,
       paper: publicPaper(buildPaper(seed, to.track, to.level)),
     });

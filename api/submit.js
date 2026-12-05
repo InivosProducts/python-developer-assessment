@@ -19,10 +19,10 @@ module.exports = async (req, res) => {
     if (finishedAt - t.startedAt > MAX_DURATION_MS) return res.status(400).json({ error: "This test session has expired." });
 
     const result = grade(buildPaper(t.seed, choice.track, choice.level), body.answers);
-    const record = { v: 1, name: t.name, email: t.email || null, track: choice.track, level: choice.level, seed: t.seed, startedAt: t.startedAt, finishedAt, switches: Array.isArray(t.switches) ? t.switches : [], result };
+    const record = { v: 1, name: t.name, email: t.email || null, track: choice.track, level: choice.level, seed: t.seed, startedAt: t.startedAt, finishedAt, switches: Array.isArray(t.switches) ? t.switches : [], ...(t.slot ? { slot: t.slot } : {}), result };
     const sealed = receipt.seal(record);
     const msg = buildEmail(record);
-    const who = `name="${t.name}" email=${t.email || "-"} assessment=${choice.track}${choice.level ? "/" + choice.level : ""} score=${result.total}/${result.max} paper=${t.seed}${t.switches && t.switches.length ? " switches=" + t.switches.length : ""}`;
+    const who = `name="${t.name}" email=${t.email || "-"} assessment=${choice.track}${choice.level ? "/" + choice.level : ""} score=${result.total}/${result.max} paper=${t.seed}${t.switches && t.switches.length ? " switches=" + t.switches.length : ""}${t.slot && finishedAt > t.slot.end ? " after_slot=" + Math.round((finishedAt - t.slot.end) / 60000) + "m" : ""}`;
     console.log(`SUBMIT RECEIVED ${who}`);
 
     let emailed = false;

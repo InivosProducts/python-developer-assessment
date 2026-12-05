@@ -1,10 +1,12 @@
 // POST /api/verify-email  { name, email, skipTypoCheck? }  ->  { challenge, expiresAt, email }
 // Checks the address can receive mail (lib/email-check.js), then emails a 6-digit code to the candidate.
-// If the check fails: 400 { error, reason: "typo" | "domain" | "mailbox", suggestion? }. The returned challenge token is passed to
+// If the check fails: 400 { error, reason: "typo" | "domain" | "mailbox", suggestion? }. If EXAM_SCHEDULE is set and the
+// address isn't listed or it is outside its time slot: 403 { error, reason: "schedule" }. The returned challenge token is passed to
 // /api/verify-code together with the code. No database is used.
 const { isEnabled, normaliseEmail, createChallenge, CODE_TTL_MS } = require("../lib/verify-email");
 const { sendMailgun } = require("../lib/mail");
 const { checkEmail } = require("../lib/email-check");
+const schedule = require("../lib/schedule");
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -18,6 +20,13 @@ module.exports = async (req, res) => {
     if (name.length < 2) return res.status(400).json({ error: "Please enter your full name." });
     const email = normaliseEmail(body.email);
     if (!email) return res.status(400).json({ error: "Please enter a valid email address." });
+
+    // Exam schedule (EXAM_SCHEDULE): only listed addresses, only during their slot. Checked before any email is sent.
+    const access = schedule.checkAccess(email);
+    if (!access.ok) {
+      console.warn(`SCHEDULE DENIED step=verify-email reason=${access.reason} email=${email}`);
+      return res.status(access.reason === "config" ? 503 : 403).json({ error: access.error, reason: "schedule" });
+    }
 
     const check = await checkEmail(email, { skipTypoCheck: body.skipTypoCheck === true });
     if (!check.ok) return res.status(400).json({ error: check.error, reason: check.reason, suggestion: check.suggestion });

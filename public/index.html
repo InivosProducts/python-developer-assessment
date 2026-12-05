@@ -111,7 +111,7 @@ fieldset{border:0;margin:0;padding:0;min-width:0} legend{font-weight:600;margin:
 <section id="test" class="hidden">
   <div class="sticky">
     <div class="row" style="justify-content:space-between">
-      <div><strong id="who"></strong> · <span id="whichTest"></span> · <span class="timer" id="timer">0:00</span> <button type="button" id="switchBtn" class="small">Change assessment</button></div>
+      <div><strong id="who"></strong> · <span id="whichTest"></span> · <span class="timer" id="timer">0:00</span><span id="slotEnd" class="hidden" style="font-size:.85rem;color:var(--mute)"></span> <button type="button" id="switchBtn" class="small">Change assessment</button></div>
       <div class="row" style="flex:1;max-width:340px"><div class="bar"><i id="prog"></i></div><span id="progTxt" style="font-size:.85rem;color:var(--mute)"></span></div>
     </div>
   </div>
@@ -165,11 +165,13 @@ async function post(url,data){
   return j;
 }
 
-let verifyOn=false,challenge="",email="",verified="",assessments=[];
+let verifyOn=false,challenge="",email="",verified="",assessments=[],tz="Asia/Colombo";
 fetch("/api/config").then(r=>r.json()).then(c=>{
   verifyOn=!!c.emailVerification;assessments=c.assessments||[];
   $("email").classList.toggle("hidden",!verifyOn);$("email").required=verifyOn;
-  $("emailHint").classList.toggle("hidden",!verifyOn);
+  $("emailHint").classList.toggle("hidden",!verifyOn);tz=c.timezone||tz;
+  // Exam schedule: only invited addresses can take the test, during their time slot.
+  if(verifyOn&&c.scheduled) $("emailHint").textContent="Use the email address your invitation was sent to. We'll email you a 6-digit code to confirm it before the test starts. You can start the test only during your scheduled time slot (Sri Lanka time).";
   $("startBtn").textContent=verifyOn?"Send code":"Continue";
 }).catch(()=>{});
 
@@ -228,6 +230,9 @@ function begin(j,keepTimer){
   token=j.token;paper=j.paper;answers=new Array(paper.length).fill(null);name=j.name||name;
   testTitle=j.title||testTitle;current={track:j.track,level:j.level};
   $("who").textContent=name;$("whichTest").textContent=testTitle+(j.levelLabel?" ("+j.levelLabel+")":"");
+  // Scheduled exams: show when the slot closes (Sri Lanka time).
+  const se=$("slotEnd");se.classList.toggle("hidden",!j.slotEnd);
+  if(j.slotEnd) se.textContent=" · slot ends "+new Date(j.slotEnd).toLocaleTimeString("en-GB",{timeZone:tz,hour:"2-digit",minute:"2-digit",hourCycle:"h23"})+" (Sri Lanka time)";
   document.title=testTitle+" Assessment";render();show("test");window.scrollTo(0,0);
   if(!keepTimer){
     // First paper only: the timer starts now and keeps running through any later switch.
