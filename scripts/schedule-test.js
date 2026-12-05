@@ -1,9 +1,9 @@
 // Exam schedule tests (lib/schedule.js, api/schedule.js and the storage the admin page saves the schedule in).
-// Runs without the real question banks or TOKEN_SECRET: the banks, Mailgun, DNS and Upstash Redis are stubbed.
+// Runs without the real question banks or TOKEN_SECRET: the banks, Mailgun, DNS and Vercel Blob are stubbed.
 process.env.TOKEN_SECRET = "schedule-test-secret-1234567890";
 process.env.MAILGUN_API_KEY = "x"; process.env.MAILGUN_DOMAIN = "example.mailgun.org"; process.env.RESULTS_TO = "test@example.com";
 delete process.env.EMAIL_VERIFICATION; delete process.env.MAILGUN_VALIDATION;
-delete process.env.KV_REST_API_URL; delete process.env.KV_REST_API_TOKEN; delete process.env.UPSTASH_REDIS_REST_URL; delete process.env.UPSTASH_REDIS_REST_TOKEN;
+delete process.env.BLOB_READ_WRITE_TOKEN; delete process.env.BLOB_STORE_ID;
 const assert = require("assert");
 const schedule = require("../lib/schedule");
 
@@ -15,20 +15,31 @@ for (let m = 0; m < 8; m++) {
 }
 for (const b of ["bank", "bank-android"]) { const f = require.resolve("../lib/" + b); require.cache[f] = { id: f, filename: f, loaded: true, exports: fakeBank }; }
 
-// Fake Upstash Redis (REST: POST a command array) and Mailgun.
-let sent = null, kv = new Map(), kvDown = false, kvCalls = 0;
-global.fetch = async (url, opts = {}) => {
-  if (url.startsWith("https://kv.example.com")) {
-    kvCalls++;
-    assert.strictEqual(opts.headers.Authorization, "Bearer kv-token");
-    if (kvDown) return { ok: false, status: 500, json: async () => ({ error: "down" }) };
-    const [cmd, key, val] = JSON.parse(opts.body);
-    if (cmd === "GET") return { ok: true, json: async () => ({ result: kv.has(key) ? kv.get(key) : null }) };
-    if (cmd === "SET") { kv.set(key, val); return { ok: true, json: async () => ({ result: "OK" }) }; }
-    throw new Error("unexpected command " + cmd);
-  }
-  sent = Object.fromEntries(new URLSearchParams(opts.body)); return { ok: true, text: async () => JSON.stringify({ id: "<id>" }) };
+// Fake Vercel Blob (@vercel/blob: get/put, private blobs, ETag-conditional writes) and Mailgun.
+let sent = null, blobs = new Map(), blobDown = false, blobOps = 0, etagN = 0;
+const realBlob = require("@vercel/blob");
+const fakeBlob = {
+  BlobPreconditionFailedError: realBlob.BlobPreconditionFailedError,
+  async get(pathname, opts) {
+    blobOps++;
+    assert.strictEqual(opts.access, "private"); assert.strictEqual(opts.useCache, false, "reads must skip the CDN cache");
+    if (blobDown) throw new Error("Vercel Blob: service unavailable");
+    const b = blobs.get(pathname);
+    return b ? { statusCode: 200, stream: new Response(b.text).body, headers: new Headers(), blob: { pathname, etag: b.etag } } : null;
+  },
+  async put(pathname, body, opts) {
+    blobOps++;
+    assert.strictEqual(opts.access, "private"); assert.strictEqual(opts.addRandomSuffix, false);
+    if (blobDown) throw new Error("Vercel Blob: service unavailable");
+    const b = blobs.get(pathname);
+    if (opts.ifMatch !== undefined && (!b || b.etag !== opts.ifMatch)) throw new realBlob.BlobPreconditionFailedError();
+    if (opts.ifMatch === undefined && !opts.allowOverwrite && b) throw new Error("Vercel Blob: This blob already exists");
+    const etag = `"e${++etagN}"`; blobs.set(pathname, { text: body, etag });
+    return { pathname, etag };
+  },
 };
+{ const f = require.resolve("@vercel/blob"); require.cache[f] = { id: f, filename: f, loaded: true, exports: fakeBlob }; }
+global.fetch = async (url, opts = {}) => { sent = Object.fromEntries(new URLSearchParams(opts.body)); return { ok: true, text: async () => JSON.stringify({ id: "<id>" }) }; };
 const emailCheck = require("../lib/email-check");
 emailCheck.resolver.resolveMx = async () => [{ exchange: "mx.example.com", priority: 10 }];
 
@@ -60,8 +71,9 @@ assert.strictEqual(schedule.toLocal(at("2027-01-01 00:15")), "2027-01-01 00:15")
 assert.ok(P({ start: "2026-12-10 09:00", end: "2026-12-10 12:00", emails: "one@x.com" }).slots, "a single address string is fine");
 
 // Puts a schedule straight into the (fake) storage, as the admin page would have saved it.
-const seed = (slots, enabled = true) => kv.set("pda:schedule", JSON.stringify({ enabled, slots, updatedAt: 1 }));
-const useStorage = (on) => { if (on) { process.env.KV_REST_API_URL = "https://kv.example.com/"; process.env.KV_REST_API_TOKEN = "kv-token"; } else { delete process.env.KV_REST_API_URL; delete process.env.KV_REST_API_TOKEN; } };
+const KEY = "settings/schedule.json";
+const seed = (slots, enabled = true) => { blobs.set(KEY, { text: JSON.stringify({ enabled, slots, updatedAt: 1 }), etag: `"e${++etagN}"` }); schedule.clearCache(); };
+const useStorage = (on) => { if (on) process.env.BLOB_READ_WRITE_TOKEN = "vercel_blob_rw_test"; else delete process.env.BLOB_READ_WRITE_TOKEN; schedule.clearCache(); };
 
 (async () => {
 // Off without storage, and with storage but nothing saved yet: everyone allowed.
@@ -162,7 +174,7 @@ assert.match((await A("bob@example.com", "2026-12-11 18:00")).error, /ended on F
   assert.ok(!buildEmail({ ...base, slot: undefined, finishedAt: at("2026-12-10 12:30") }).text.includes("Time slot"));
 
   // Schedule editor (/api/schedule, admin password) and the schedule saved in storage.
-  useStorage(false); kv.clear();
+  useStorage(false); blobs.clear();
   const api = require("../api/schedule");
   const quiet = async (fn) => { const w = console.warn; console.warn = () => {}; try { return await fn(); } finally { console.warn = w; } };
   assert.strictEqual((await call(api, { password: "x", action: "get" })).code, 503, "off without ADMIN_PASSWORD");
@@ -173,22 +185,24 @@ assert.match((await A("bob@example.com", "2026-12-11 18:00")).error, /ended on F
   let g = await call(api, { password: PW, action: "get" });
   assert.strictEqual(g.code, 200); assert.strictEqual(g.body.source, "none"); assert.strictEqual(g.body.storage, false); assert.strictEqual(g.body.enabled, false);
   assert.deepStrictEqual(g.body.slots, []);
-  r = await call(api, { password: PW, action: "save", enabled: true, slots: [], updatedAt: null });
-  assert.strictEqual(r.code, 503); assert.match(r.body.error, /Upstash/);
+  r = await call(api, { password: PW, action: "save", enabled: true, slots: [], version: null });
+  assert.strictEqual(r.code, 503); assert.match(r.body.error, /Vercel Blob/);
 
   // With storage but nothing saved yet: still off.
   useStorage(true);
   g = await call(api, { password: PW, action: "get" });
-  assert.strictEqual(g.body.source, "none"); assert.strictEqual(g.body.enabled, false); assert.strictEqual(g.body.storage, true); assert.strictEqual(g.body.updatedAt, null);
-  // Invalid slots are refused with the slot named.
-  r = await call(api, { password: PW, action: "save", enabled: true, updatedAt: null, slots: [{ label: "Batch 1", start: "2026-12-10 09:00", end: "2026-12-10 08:00", emails: "dan@example.com" }] });
-  assert.strictEqual(r.code, 400); assert.match(r.body.error, /Slot 1 \(Batch 1\): the end must be after the start/); assert.strictEqual(kv.size, 0);
-  // Save: the schedule applies at once.
+  assert.strictEqual(g.body.source, "none"); assert.strictEqual(g.body.enabled, false); assert.strictEqual(g.body.storage, true);
+  assert.strictEqual(g.body.updatedAt, null); assert.strictEqual(g.body.version, null);
+  // Invalid slots are refused with the slot named, and nothing is written.
+  r = await call(api, { password: PW, action: "save", enabled: true, version: null, slots: [{ label: "Batch 1", start: "2026-12-10 09:00", end: "2026-12-10 08:00", emails: "dan@example.com" }] });
+  assert.strictEqual(r.code, 400); assert.match(r.body.error, /Slot 1 \(Batch 1\): the end must be after the start/); assert.strictEqual(blobs.size, 0);
+  // Save: written as a private blob, and applies at once.
   const slotsB = [{ label: "Batch 1", start: "2026-12-10T13:00", end: "2026-12-10T15:00", emails: "Dan@example.com\nerin@example.com" }];
-  r = await call(api, { password: PW, action: "save", enabled: true, updatedAt: null, slots: slotsB });
-  assert.strictEqual(r.code, 200); assert.strictEqual(r.body.source, "store"); assert.ok(r.body.updatedAt);
+  r = await call(api, { password: PW, action: "save", enabled: true, version: null, slots: slotsB });
+  assert.strictEqual(r.code, 200); assert.strictEqual(r.body.source, "store"); assert.ok(r.body.updatedAt); assert.ok(r.body.version);
   assert.deepStrictEqual(r.body.slots, [{ label: "Batch 1", start: "2026-12-10 13:00", end: "2026-12-10 15:00", emails: ["dan@example.com", "erin@example.com"] }]);
-  const v1 = r.body.updatedAt;
+  assert.deepStrictEqual(JSON.parse(blobs.get(KEY).text).slots, r.body.slots);
+  const v1 = r.body.version;
   assert.strictEqual((await A("alice@example.com", "2026-12-10 10:00")).reason, "not-listed", "only saved slots apply");
   assert.strictEqual((await A("dan@example.com", "2026-12-10 13:30")).ok, true);
   // The candidate flow reads the saved schedule.
@@ -197,29 +211,45 @@ assert.match((await A("bob@example.com", "2026-12-11 18:00")).error, /ended on F
   assert.strictEqual(r.code, 200); assert.strictEqual(sent.to, "erin@example.com");
   r = await withNow(at("2026-12-10 13:30"), () => call(verifyEmail, { name: "Alice", email: "alice@example.com" }));
   assert.strictEqual(r.code, 403);
-  // Saving over someone else's newer change is refused.
-  r = await call(api, { password: PW, action: "save", enabled: true, updatedAt: null, slots: slotsB });
+  // Saving over someone else's change is refused: creating when it already exists, or a stale version.
+  r = await call(api, { password: PW, action: "save", enabled: true, version: null, slots: slotsB });
   assert.strictEqual(r.code, 409);
-  r = await call(api, { password: PW, action: "save", enabled: true, updatedAt: v1 - 5, slots: slotsB });
+  r = await call(api, { password: PW, action: "save", enabled: true, version: '"stale"', slots: slotsB });
   assert.strictEqual(r.code, 409);
   // Switching the schedule off lets anyone with a verified email in, and keeps the slots for later.
-  r = await call(api, { password: PW, action: "save", enabled: false, updatedAt: v1, slots: slotsB });
-  assert.strictEqual(r.code, 200); assert.strictEqual(r.body.enabled, false); assert.strictEqual(r.body.slots.length, 1); assert.ok(r.body.updatedAt > v1);
+  r = await call(api, { password: PW, action: "save", enabled: false, version: v1, slots: slotsB });
+  assert.strictEqual(r.code, 200); assert.strictEqual(r.body.enabled, false); assert.strictEqual(r.body.slots.length, 1); assert.notStrictEqual(r.body.version, v1);
   assert.strictEqual(await schedule.isEnabled(), false);
   assert.deepStrictEqual(await schedule.checkAccess("anyone@example.com"), { ok: true });
   const cfgOff = res(); await require("../api/config")({ method: "GET" }, cfgOff); assert.strictEqual(cfgOff.body.scheduled, false);
+  assert.strictEqual((await call(api, { password: PW, action: "save", enabled: true, version: v1, slots: slotsB })).code, 409, "the old version is stale now");
   // On with no slots: nobody can start.
-  r = await call(api, { password: PW, action: "save", enabled: true, updatedAt: r.body.updatedAt, slots: [] });
+  r = await call(api, { password: PW, action: "save", enabled: true, version: r.body.version, slots: [] });
   assert.strictEqual(r.code, 200);
   assert.strictEqual((await A("dan@example.com", "2026-12-10 13:30")).reason, "not-listed");
-  // Storage down or holding a broken value: fails closed, and the editor shows the problem.
+
+  // Candidate checks reuse a read for 30 seconds (Blob operations are limited on the free plan); the admin page reads fresh.
+  const t0 = Date.now();
+  await withNow(t0, async () => { schedule.clearCache(); await schedule.isEnabled(); });
+  blobs.set(KEY, { text: JSON.stringify({ enabled: false, slots: [], updatedAt: 2 }), etag: '"other-instance"' }); // saved from another server instance
+  let ops = blobOps;
+  assert.strictEqual(await withNow(t0 + 29000, () => schedule.isEnabled()), true, "cached for 30s");
+  for (let i = 0; i < 5; i++) await withNow(t0 + 1000, () => schedule.checkAccess("dan@example.com"));
+  assert.strictEqual(blobOps, ops, "no Blob reads while cached");
+  assert.strictEqual((await call(api, { password: PW, action: "get" })).body.version, '"other-instance"', "admin page reads fresh");
+  schedule.clearCache(); await withNow(t0, () => schedule.isEnabled()); blobs.set(KEY, { text: JSON.stringify({ enabled: false, slots: [], updatedAt: 3 }), etag: '"e-later"' });
+  assert.strictEqual(await withNow(t0 + 31000, () => schedule.isEnabled()), false, "re-read after 30s");
+
+  // Storage down or holding a broken value: fails closed (an error is never cached), and the editor shows the problem.
   const errLog2 = console.error; console.error = () => {};
-  kvDown = true;
+  schedule.clearCache(); blobDown = true;
   assert.strictEqual((await A("dan@example.com", "2026-12-10 13:30")).reason, "config");
   g = await call(api, { password: PW, action: "get" }); assert.match(g.body.error, /couldn't be read/);
   const cfgDown = res(); await require("../api/config")({ method: "GET" }, cfgDown); assert.strictEqual(cfgDown.body.scheduled, true);
-  kvDown = false;
-  kv.set("pda:schedule", JSON.stringify({ enabled: true, slots: [{ start: "bad", end: "2026-12-10 12:00", emails: ["a@x.com"] }], updatedAt: 1 }));
+  r = await call(api, { password: PW, action: "save", enabled: true, version: null, slots: [] }); assert.strictEqual(r.code, 500);
+  blobDown = false;
+  assert.notStrictEqual((await A("dan@example.com", "2026-12-10 13:30")).reason, "config", "recovers on the next request");
+  seed([{ start: "bad", end: "2026-12-10 12:00", emails: ["a@x.com"] }]);
   assert.strictEqual((await A("a@x.com", "2026-12-10 10:00")).reason, "config");
   console.error = errLog2;
   useStorage(false); delete process.env.ADMIN_PASSWORD;

@@ -12,7 +12,7 @@ A rotating 20-question test (14 multiple-choice + 6 free-text) that candidates t
 - **Optional exam schedule.** Only listed email addresses can take the test, and only during their time slot in Sri Lanka time (Asia/Colombo). Edit the slots on the admin page (`/admin.html`). See **Scheduling who can take the test, and when** below.
 - **Email is verified before the test starts.** The candidate enters their name and email, receives a 6-digit code, and enters it to begin. The verified email appears in the result email (and as its Reply-To).
 - **Wrong addresses are caught before any email is sent.** Common typos get a "Did you mean …?" prompt (`gmial.com`, `.con`), and the domain must exist and accept email (DNS check). An optional Mailgun mailbox check can also reject addresses that don't exist.
-- No database is needed for the test itself. It runs on Vercel's free (Hobby) plan with no npm dependencies. Only the schedule editor needs storage: a free Upstash Redis database connected through Vercel.
+- No database is needed for the test itself, and it runs on Vercel's free (Hobby) plan. The only npm dependency is `@vercel/blob`, used to save the exam schedule in a Vercel Blob store (also free on Hobby).
 
 ```
 api/config.js    GET: tells the page whether email verification and the exam schedule are on, and which assessments/levels exist
@@ -34,7 +34,7 @@ scripts/bank.js  decrypt / encrypt / check / rekey the banks: `npm run bank:*`
 lib/paper.js     assessments and levels, paper builder, token signing, grading
 lib/verify-email.js  stateless code generation and checking
 lib/schedule.js      exam schedule: allowed email addresses and their time slots (Asia/Colombo)
-lib/store.js         Upstash Redis over REST: where the schedule edited on the admin page is saved
+lib/store.js         Vercel Blob storage (private blobs): where the schedule edited on the admin page is saved
 lib/admin-auth.js    admin password check shared by api/admin.js and api/schedule.js
 lib/email-check.js   typo, domain (DNS) and optional Mailgun mailbox checks
 lib/mail.js      Mailgun sender (with retries)
@@ -86,7 +86,7 @@ vercel --prod
 | `EMAIL_VERIFICATION` | `on` / `off` | Defaults to `on`. Candidates must confirm their email with a code before starting. Set `off` to go back to name-only. |
 
 | `EMAIL_DOMAIN_CHECK` | `on` / `off` | Defaults to `on`. Rejects addresses whose domain doesn't exist or can't receive email. |
-| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | set by Vercel | Storage for the exam schedule. Added automatically when you connect **Upstash for Redis** to the project (`UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` also work). Without them the schedule is off and the editor is read-only. |
+| `BLOB_READ_WRITE_TOKEN` | set by Vercel | Storage for the exam schedule. Added automatically when you connect a **Blob** store to the project. Without it the schedule is off and the editor is read-only. |
 | `MAILGUN_VALIDATION` | `on` / `off` | Defaults to `off`. Also asks Mailgun's Email Validation API whether the mailbox exists. Uses `MAILGUN_API_KEY`; validation is usually a paid Mailgun feature. If it's unavailable, candidates are let through and `MAILGUN VALIDATION UNAVAILABLE` is logged. |
 
 > **Email verification and the Mailgun sandbox:** a sandbox domain only delivers to *authorized recipients*, so candidates won't receive their codes. For real use, send from your own verified domain (see step 1). For a quick sandbox trial, add the test candidate's address as an authorized recipient, or set `EMAIL_VERIFICATION=off`.
@@ -132,7 +132,7 @@ You can limit the test to invited candidates: each **slot** has a start, an end 
 
 The schedule is managed on the admin page. **One-time setup:**
 1. Set `ADMIN_PASSWORD` (see the environment variables above).
-2. In Vercel, open the project's **Storage** tab (or the Marketplace), create an **Upstash for Redis** database (the free plan is plenty) and connect it to this project. This adds `KV_REST_API_URL` and `KV_REST_API_TOKEN`.
+2. In Vercel, open the project's **Storage** tab, choose **Create** → **Blob**, and connect the store to this project (all environments). This adds `BLOB_READ_WRITE_TOKEN`. Blob is included in the free Hobby plan.
 3. Redeploy.
 
 Then open `https://<your-site>/admin.html`, sign in, and use the **Exam schedule** tab:
@@ -155,7 +155,8 @@ Until storage is set up, or before the first save, the schedule is off: anyone w
 - The schedule needs email verification: with the schedule on and `EMAIL_VERIFICATION=off`, no test can be started.
 - **It fails closed.** If the schedule is invalid or the storage can't be reached, **nobody** can start, and the Vercel logs show `EXAM SCHEDULE INVALID` with the problem (the admin page shows it too).
 - Logs: refusals are `SCHEDULE DENIED step=… reason=not-listed|early|ended|config email=…`; saves on the admin page are `SCHEDULE SAVED enabled=… slots=… emails=…`.
-- `npm run test:schedule` tests the schedule, the editor's API and the storage (with Upstash stubbed); it doesn't need the real `TOKEN_SECRET`.
+- **Storage details.** The schedule is one small private blob, `settings/schedule.json`; it can't be opened by URL without the store's token. Reads skip the CDN cache, so a save takes effect at once. To stay well inside the Hobby plan's monthly Blob allowance, each server instance reuses a schedule it has read for up to 30 seconds when checking candidates; the admin page always reads it fresh. A save is refused (rather than overwriting) if the blob changed since the editor loaded it. Check **Storage → your Blob store → Usage** in Vercel now and then: on Hobby, if a monthly limit is exceeded Blob stops working until the period resets, and while the schedule can't be read nobody can start the test.
+- `npm run test:schedule` tests the schedule, the editor's API and the storage (with Vercel Blob stubbed); it doesn't need the real `TOKEN_SECRET`.
 
 ## Editing the question bank
 

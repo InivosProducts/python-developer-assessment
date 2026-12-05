@@ -179,7 +179,7 @@ function showSchedule(j){
   $("enabled").checked=!!j.enabled;
   const notes=[];
   if(j.error) notes.push(`<div class="note bad"><b>The schedule in use has a problem, so nobody can start the test:</b> ${esc(j.error)}</div>`);
-  if(!j.storage) notes.push(`<div class="note"><b>Read-only:</b> saving needs storage. In Vercel, open the project's <b>Storage</b> tab (or the Marketplace), add <b>Upstash for Redis</b> (free) and connect it to this project, then redeploy. Until then, the schedule is off and anyone who verifies their email can take the test.</div>`);
+  if(!j.storage) notes.push(`<div class="note"><b>Read-only:</b> saving needs storage. In Vercel, open the project's <b>Storage</b> tab, create a <b>Blob</b> store (free) and connect it to this project, then redeploy. Until then, the schedule is off and anyone who verifies their email can take the test.</div>`);
   $("schedNotes").innerHTML=notes.join("");
   ["enabled","addSlot","saveBtn","revertBtn"].forEach(id=>$(id).disabled=!editable);
   renderSlots();updateSaveState();
@@ -290,7 +290,7 @@ $("saveBtn").onclick=async()=>{
   if($("enabled").checked&&!slots.length&&!confirm("The schedule is on but has no slots, so nobody will be able to start the test. Save anyway?"))return;
   $("saveBtn").disabled=true;
   try{
-    const j=await api("/api/schedule",{action:"save",enabled:$("enabled").checked,updatedAt:loaded.updatedAt,
+    const j=await api("/api/schedule",{action:"save",enabled:$("enabled").checked,version:loaded.version,
       slots:slots.map(s=>({label:s.label.trim()||undefined,start:s.start,end:s.end,emails:parseEmails(s.emails)}))});
     showSchedule(j);$("schedMsg").textContent="Saved. Candidates are checked against this schedule from now on.";
   }catch(err){$("schedErr").textContent=err.message+(err.status===409?" (Use “Discard changes” to load the latest version.)":"")}
