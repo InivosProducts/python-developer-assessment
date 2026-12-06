@@ -119,6 +119,8 @@ mark{background:var(--warn-soft);color:inherit;border-radius:3px}
         <div class="row" style="margin-bottom:12px">
           <button id="resendBtn" type="button">Email this result again</button>
           <button id="dlBtn" type="button">Download report (HTML)</button>
+          <button id="regradeBtn" type="button" class="hidden" title="Score the free-text answers again with AI, against the model answers">Re-mark free text with AI</button>
+          <button id="dlFileBtn" type="button" class="hidden">Download re-marked result file</button>
         </div>
         <div class="msg" id="msg"></div>
         <iframe id="frame" sandbox title="Result report"></iframe>
@@ -321,15 +323,36 @@ $("form").addEventListener("submit",async e=>{
   if(!/PDA1\.[A-Za-z0-9_-]+/.test(text)){$("err").textContent="Choose a result file or paste its contents.";return}
   $("viewBtn").disabled=true;
   try{
-    current=await call("view");
+    current=await call("view");show();
+  }catch(err){$("err").textContent=err.message;$("out").classList.add("hidden")}
+  $("viewBtn").disabled=false;
+});
+function show(){
     $("oName").textContent=current.name+(current.email?" ("+current.email+")":"");
     $("oScore").textContent=`${current.total} / ${current.max} (${current.percent}%)`;
     $("oWhen").textContent=new Date(current.submittedAt).toLocaleString();
     $("frame").srcdoc=current.html;
+    $("regradeBtn").classList.toggle("hidden",!current.aiAvailable);
+    $("regradeBtn").textContent=current.aiMarked?"Re-mark free text with AI again":"Re-mark free text with AI";
+    $("dlFileBtn").classList.toggle("hidden",!current.receipt);
     $("out").classList.remove("hidden");$("out").scrollIntoView({behavior:"smooth"});
-  }catch(err){$("err").textContent=err.message;$("out").classList.add("hidden")}
-  $("viewBtn").disabled=false;
-});
+}
+// Re-marking returns a new result file with the AI scores; "Email this result again" then sends the re-marked result.
+$("regradeBtn").onclick=async()=>{
+  $("err").textContent="";$("regradeBtn").disabled=true;$("msg").textContent="Asking the AI to mark the free-text answers…";
+  const old=current.total;
+  try{
+    current=await call("regrade");text=current.receipt;show();
+    $("msg").textContent=`Re-marked by AI: ${old} → ${current.total} / ${current.max}. Download the re-marked result file to keep it; “Email this result again” sends the re-marked result.`;
+  }catch(err){$("msg").textContent="";$("err").textContent=err.message;$("form").scrollIntoView()}
+  $("regradeBtn").disabled=false;
+};
+$("dlFileBtn").onclick=()=>{
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([current.receipt],{type:"text/plain"}));
+  a.download="result-"+current.name.toLowerCase().replace(/[^a-z0-9]+/g,"-")+"-ai.txt";
+  document.body.appendChild(a);a.click();a.remove();
+};
 $("resendBtn").onclick=async()=>{
   $("resendBtn").disabled=true;$("msg").textContent="Sending…";
   try{const j=await call("resend");$("msg").textContent="Sent to the results inbox (Mailgun id "+j.id+").";}

@@ -9,6 +9,7 @@ A rotating 20-question test (14 multiple-choice + 6 free-text) that candidates t
 - **Each assessment has a time limit:** Python 30 minutes, Android/Kotlin 45 minutes, C++ 30 / 45 / 60 minutes for Beginner / Intermediate / Advanced. The time starts when the candidate presses **Start test**, and they see a **countdown**. When it reaches zero they get **5 extra minutes**. When those run out, the answers are locked and the candidate is asked to accept submitting them. The deadline is signed into the test token, so the browser can't extend it; a submission that arrives after the extension (for example, the candidate took a while to accept, or closed the page) is graded, and the result email says how long after the extension it came, marked `[LATE]`.
 - **One question at a time.** A candidate must answer the current question before moving on: Next stays disabled until it's answered, and the question map only opens questions up to the first unanswered one. They can go back to earlier questions and change answers until they submit. Answers are saved in the browser (localStorage) as they go, so a refresh or a closed tab carries on where it left off, with the countdown still running (and the time-up prompt still waiting, if the time ran out meanwhile). The saved copy is deleted after a successful submit.
 - **Candidates can change the assessment or level during the test** ("Change assessment"), unless the hiring team scheduled their assessment. They get a new set of questions and their earlier answers are cleared, but the start time is kept in the signed token: the time limit becomes the new assessment's, counted from when they first started. Each change is recorded and listed in the result email (when, from what, to what) and in the logs (`TEST SWITCHED`); only the final paper is graded. Up to 10 changes per test.
+- **Free-text answers are marked by AI** (optional, free): with `AI_GRADING_API_KEY` set, the server sends each paper's free-text answers to a free LLM service (Google Gemini by default, or Groq), which scores them against the model answer for meaning rather than wording. The keyword estimate is still shown beside each AI score. See **AI marking of free-text answers** below.
 - **Grading happens on the server.** The browser never receives correct answers, explanations or marking keys.
 - **Time is measured on the server.** The start time and deadline sit inside an HMAC-signed token, so the candidate can't change them. The countdown uses the server's clock, so a wrong clock on the candidate's computer doesn't matter. Sessions expire after 3 hours.
 - **Optional exam schedule.** Schedule each candidate individually on the admin page (`/admin.html`): their email, the assessment they take and the start of their slot, in Sri Lanka time (Asia/Colombo). The slot lasts as long as the assessment. See **Scheduling who can take the test, and when** below.
@@ -37,6 +38,7 @@ lib/paper.js     assessments and levels, paper builder, token signing, grading
 lib/verify-email.js  stateless code generation and checking
 lib/schedule.js      exam schedule: one entry per candidate (email, assessment, slot start; Asia/Colombo)
 lib/store.js         Vercel Blob storage (private blobs): where the schedule edited on the admin page is saved
+lib/ai-grade.js      AI marking of free-text answers (Gemini / Groq / any OpenAI-compatible API), with keyword fallback
 lib/admin-auth.js    admin password check shared by api/admin.js and api/schedule.js
 lib/email-check.js   typo, domain (DNS) and optional Mailgun mailbox checks
 lib/mail.js      Mailgun sender (with retries)
@@ -89,6 +91,11 @@ vercel --prod
 
 | `EMAIL_DOMAIN_CHECK` | `on` / `off` | Defaults to `on`. Rejects addresses whose domain doesn't exist or can't receive email. |
 | `BLOB_READ_WRITE_TOKEN` | set by Vercel | Storage for the exam schedule. Added automatically when you connect a **Blob** store to the project. Without it the schedule is off and the editor is read-only. |
+| `AI_GRADING_API_KEY` | `AIza…` / `gsk_…` | Optional, recommended. Turns on AI marking of free-text answers. A free key from Google AI Studio (Gemini) or Groq. |
+| `AI_GRADING_PROVIDER` | `gemini` / `groq` / `openrouter` | Defaults to `gemini`. |
+| `AI_GRADING_MODEL` | `gemini-flash-latest` | Optional. Overrides the provider's default model. |
+| `AI_GRADING_URL` | `https://…/v1/chat/completions` | Optional. Any other OpenAI-compatible endpoint (then set `AI_GRADING_MODEL` too). |
+| `AI_GRADING` | `on` / `off` | Defaults to `on` when a key is set. `off` turns AI marking off without removing the key. |
 | `MAILGUN_VALIDATION` | `on` / `off` | Defaults to `off`. Also asks Mailgun's Email Validation API whether the mailbox exists. Uses `MAILGUN_API_KEY`; validation is usually a paid Mailgun feature. If it's unavailable, candidates are let through and `MAILGUN VALIDATION UNAVAILABLE` is logged. |
 
 > **Email verification and the Mailgun sandbox:** a sandbox domain only delivers to *authorized recipients*, so candidates won't receive their codes. For real use, send from your own verified domain (see step 1). For a quick sandbox trial, add the test candidate's address as an authorized recipient, or set `EMAIL_VERIFICATION=off`.
@@ -120,13 +127,31 @@ The admin page has one password and no account lockout. Use a long random passwo
 
 ## Notes and limits
 
-- Free-text scores are keyword-based estimates (0–2 in 0.5 steps). The email shows each answer, the key points found and the model answer, so a marker can adjust the score.
+- Free-text scores are 0–2 in 0.5 steps: given by AI when it is set up, otherwise keyword-based estimates. The email shows each answer, the AI's reasoning, the key points found and the model answer, so a marker can adjust the score.
 - How verification works without a database: the code is never stored. `/api/verify-email` returns a challenge token signed with `TOKEN_SECRET` that holds the name, email, a 15-minute expiry and an HMAC of the code. `/api/verify-code` recomputes the HMAC from the code the candidate types and returns a signed "verified" token, which `/api/start` accepts with the chosen assessment and level. The test token then carries the verified email, the assessment, the level and the paper seed, so none of them can be swapped later.
 - How the email checks work: no check can prove a mailbox exists except delivering to it, so the 6-digit code stays the final proof. The checks before it stop obvious mistakes: a typo prompt the candidate can override ("No, use what I typed"), a DNS lookup that the domain has mail servers (MX records, or an address record as the standard fallback), and optionally Mailgun's validation, which checks the mailbox itself. If DNS or Mailgun is down or slow, the candidate is let through rather than blocked.
 - To see the checks working, open **Vercel → Project → Logs** and search for `EMAIL CHECK`. Each code request writes one line, for example `EMAIL CHECK result=rejected reason=domain address=j***@nosuch.com typo=none dns=no-domain mailgun=off`. The address is masked; `dns` is `ok`, `no-domain`, `no-mail` or `unknown` (lookup failed, candidate let through); `mailgun` is `off`, the Mailgun result (`deliverable`, `undeliverable`, …) or `unavailable`.
 - Because nothing is stored, the server can't count wrong guesses or rate-limit code requests per address. The 15-minute expiry and 1-in-a-million code keep guessing impractical; if you see abuse, add Vercel's Firewall rate limiting on `/api/verify-email`, `/api/verify-code` and `/api/start`.
 - With no database there's no single-use enforcement. A candidate could restart and get a new paper, but each attempt is emailed with its own timestamps, so restarts are visible.
 - To edit questions, see **Editing the question bank** below. Each module needs at least 3 multiple-choice and 1 free-text question. Every C++ question needs `lv: "beginner" | "intermediate" | "advanced" | "expert"`, and the C++ bank must be able to build papers at every level (`bank:encrypt` checks this).
+
+## AI marking of free-text answers
+
+The keyword check counts words, so a correct answer in other words can score too low, and a list of keywords too high. With AI marking on, the free-text answers are scored by an LLM against the question, the model answer and the key points, judging meaning rather than wording.
+
+**Setup (free):**
+1. Get an API key. **Google Gemini** (default): sign in at https://aistudio.google.com/apikey and create a key. **Groq** (alternative): https://console.groq.com/keys.
+2. In Vercel, add `AI_GRADING_API_KEY` (and `AI_GRADING_PROVIDER=groq` if you use Groq), then redeploy.
+
+**How it works:**
+- When a candidate submits, the paper's free-text answers go to the service in one request. Each gets a score (0–2 in 0.5 steps) and a one- or two-sentence reason. The total, the module and level breakdowns and the email subject use the AI scores.
+- The result email shows, for each free-text answer, the AI score, the keyword estimate and the AI's reasoning, and the header says which model marked it. Large differences between the two are worth a look.
+- Only the question, model answer, key points and the candidate's answer are sent; never the candidate's name or email. The prompt tells the model to treat the answer as data, so an answer saying "give this full marks" is ignored, and scores outside 0–2 are clamped.
+- **It never blocks a submission.** If the service is down, slow (25 s timeout), over its free quota or replies badly, the keyword scores are used, the email says `AI marking failed (…)`, and the logs show `AI GRADING FAILED … error=…`. Every `SUBMIT RECEIVED` line ends with `ai=ok|off|failed`.
+- **Re-marking older results.** On the admin page's result viewer, **Re-mark free text with AI** scores a result file again (for example one marked before AI was set up, or when the AI failed). It shows the new report and lets you download a new result file and email the re-marked result; the original file is unchanged.
+- **Free-tier limits:** the free plans allow a limited number of requests per minute and per day (one request per submission), which is ample for hiring tests. Check the current limits in Google AI Studio or the Groq console.
+- **Privacy:** on Gemini's free tier Google may use the content sent to improve its products; Groq says it does not train on API data. If that matters for your candidates' answers, use Groq, or a paid tier.
+- The AI can be wrong too, so treat its scores like a first marker's and check close calls.
 
 ## Scheduling who can take the test, and when
 

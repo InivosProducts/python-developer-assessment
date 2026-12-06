@@ -5,6 +5,7 @@ const { buildPaper, verify, grade, normaliseChoice, durationMs, MAX_DURATION_MS,
 const { sendWithRetry } = require("../lib/mail");
 const { buildEmail, fmtDuration } = require("../lib/report");
 const receipt = require("../lib/receipt");
+const { applyAiGrading } = require("../lib/ai-grade");
 
 module.exports = async (req, res) => {
   if (req.method !== "POST") return res.status(405).json({ error: "Use POST" });
@@ -21,12 +22,15 @@ module.exports = async (req, res) => {
     // When the time and the extension run out, the page locks the answers and asks the candidate to accept submitting
     // them (auto: true). A submission after the extension is still graded so nothing is lost, but the email flags it.
     const deadline = Number.isInteger(t.deadline) ? t.deadline : t.startedAt + durationMs(choice.track, choice.level);
-    const result = grade(buildPaper(t.seed, choice.track, choice.level), body.answers);
-    const record = { v: 1, name: t.name, email: t.email || null, track: choice.track, level: choice.level, seed: t.seed, startedAt: t.startedAt, finishedAt, switches: Array.isArray(t.switches) ? t.switches : [], deadline, auto: body.auto === true, ...(t.slot ? { slot: t.slot } : {}), result };
+    // Free-text answers are re-marked by AI when AI_GRADING_API_KEY is set; otherwise (or if it fails) the
+    // keyword scores stand. See lib/ai-grade.js.
+    const { result, ai } = await applyAiGrading(grade(buildPaper(t.seed, choice.track, choice.level), body.answers));
+    const record = { v: 1, name: t.name, email: t.email || null, track: choice.track, level: choice.level, seed: t.seed, startedAt: t.startedAt, finishedAt, switches: Array.isArray(t.switches) ? t.switches : [], deadline, auto: body.auto === true, ai, ...(t.slot ? { slot: t.slot } : {}), result };
     const sealed = receipt.seal(record);
     const msg = buildEmail(record);
-    const who = `name="${t.name}" email=${t.email || "-"} assessment=${choice.track}${choice.level ? "/" + choice.level : ""} score=${result.total}/${result.max} paper=${t.seed}${t.switches && t.switches.length ? " switches=" + t.switches.length : ""}${finishedAt > deadline ? ` overtime=${Math.round((finishedAt - deadline) / 1000)}s${finishedAt > deadline + GRACE_MS ? " LATE" : ""}` : ""}${body.auto === true ? " auto" : ""}`;
+    const who = `name="${t.name}" email=${t.email || "-"} assessment=${choice.track}${choice.level ? "/" + choice.level : ""} score=${result.total}/${result.max} paper=${t.seed}${t.switches && t.switches.length ? " switches=" + t.switches.length : ""}${finishedAt > deadline ? ` overtime=${Math.round((finishedAt - deadline) / 1000)}s${finishedAt > deadline + GRACE_MS ? " LATE" : ""}` : ""}${body.auto === true ? " auto" : ""} ai=${ai.status}`;
     console.log(`SUBMIT RECEIVED ${who}`);
+    if (ai.status === "failed") console.warn(`AI GRADING FAILED ${who} error=${ai.error}`);
 
     let emailed = false;
     try {
