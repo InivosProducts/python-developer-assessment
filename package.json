@@ -7,7 +7,8 @@
     "node": ">=18"
   },
   "scripts": {
-    "test": "node scripts/schedule-test.js && node scripts/selftest.js",
+    "test": "node scripts/schedule-test.js && node scripts/ai-grade-test.js && node scripts/selftest.js",
+    "test:ai": "node scripts/ai-grade-test.js",
     "test:schedule": "node scripts/schedule-test.js",
     "bank:decrypt": "node scripts/bank.js decrypt",
     "bank:encrypt": "node scripts/bank.js encrypt",
