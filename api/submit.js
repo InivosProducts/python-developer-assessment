@@ -1,7 +1,7 @@
-// POST /api/submit  { token, answers }  ->  grades on the server, emails the result via Mailgun and
+// POST /api/submit  { token, answers, auto? }  ->  grades on the server, emails the result via Mailgun and
 // returns an encrypted result file (receipt) the candidate can download. If the email never arrives,
 // the hiring team can open that file at /admin.html. See lib/receipt.js.
-const { buildPaper, verify, grade, normaliseChoice, MAX_DURATION_MS } = require("../lib/paper");
+const { buildPaper, verify, grade, normaliseChoice, durationMs, MAX_DURATION_MS, GRACE_MS } = require("../lib/paper");
 const { sendWithRetry } = require("../lib/mail");
 const { buildEmail, fmtDuration } = require("../lib/report");
 const receipt = require("../lib/receipt");
@@ -18,11 +18,14 @@ module.exports = async (req, res) => {
     const finishedAt = Date.now();
     if (finishedAt - t.startedAt > MAX_DURATION_MS) return res.status(400).json({ error: "This test session has expired." });
 
+    // When the time and the extension run out, the page locks the answers and asks the candidate to accept submitting
+    // them (auto: true). A submission after the extension is still graded so nothing is lost, but the email flags it.
+    const deadline = Number.isInteger(t.deadline) ? t.deadline : t.startedAt + durationMs(choice.track, choice.level);
     const result = grade(buildPaper(t.seed, choice.track, choice.level), body.answers);
-    const record = { v: 1, name: t.name, email: t.email || null, track: choice.track, level: choice.level, seed: t.seed, startedAt: t.startedAt, finishedAt, switches: Array.isArray(t.switches) ? t.switches : [], result };
+    const record = { v: 1, name: t.name, email: t.email || null, track: choice.track, level: choice.level, seed: t.seed, startedAt: t.startedAt, finishedAt, switches: Array.isArray(t.switches) ? t.switches : [], deadline, auto: body.auto === true, ...(t.slot ? { slot: t.slot } : {}), result };
     const sealed = receipt.seal(record);
     const msg = buildEmail(record);
-    const who = `name="${t.name}" email=${t.email || "-"} assessment=${choice.track}${choice.level ? "/" + choice.level : ""} score=${result.total}/${result.max} paper=${t.seed}${t.switches && t.switches.length ? " switches=" + t.switches.length : ""}`;
+    const who = `name="${t.name}" email=${t.email || "-"} assessment=${choice.track}${choice.level ? "/" + choice.level : ""} score=${result.total}/${result.max} paper=${t.seed}${t.switches && t.switches.length ? " switches=" + t.switches.length : ""}${finishedAt > deadline ? ` overtime=${Math.round((finishedAt - deadline) / 1000)}s${finishedAt > deadline + GRACE_MS ? " LATE" : ""}` : ""}${body.auto === true ? " auto" : ""}`;
     console.log(`SUBMIT RECEIVED ${who}`);
 
     let emailed = false;

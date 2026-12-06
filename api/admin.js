@@ -3,25 +3,17 @@
 //   view   -> { name, email, assessment, level, total, max, percent, submittedAt, subject, html }
 //   resend -> emails the result to RESULTS_TO again and returns { sent: true, id }
 // Turned off unless the ADMIN_PASSWORD environment variable is set (at least 8 characters).
-const crypto = require("crypto");
+const { requireAdmin } = require("../lib/admin-auth");
 const receipt = require("../lib/receipt");
 const { buildEmail } = require("../lib/report");
 const { sendWithRetry } = require("../lib/mail");
-
-const digest = (s) => crypto.createHash("sha256").update(String(s)).digest();
 
 module.exports = async (req, res) => {
   if (req.method !== "POST") return res.status(405).json({ error: "Use POST" });
   res.setHeader("Cache-Control", "no-store");
   try {
-    const expected = process.env.ADMIN_PASSWORD || "";
-    if (expected.length < 8) return res.status(503).json({ error: "The admin page is turned off. Set ADMIN_PASSWORD (8+ characters) in Vercel and redeploy." });
     const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body || {};
-    if (!crypto.timingSafeEqual(digest(body.password || ""), digest(expected))) {
-      console.warn("ADMIN LOGIN FAILED");
-      await new Promise((r) => setTimeout(r, 1000)); // slows down password guessing
-      return res.status(401).json({ error: "Wrong password." });
-    }
+    if (!(await requireAdmin(body, res))) return;
 
     const r = receipt.open(body.receipt);
     if (!r) return res.status(400).json({ error: "This isn't a valid result file. It may be incomplete, edited, or from a deployment with a different TOKEN_SECRET." });

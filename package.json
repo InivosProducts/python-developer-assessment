@@ -3,11 +3,17 @@
   "version": "1.0.0",
   "private": true,
   "description": "Rotating 20-question Python Developer, C++ Developer and Android/Kotlin Embedded Developer tests. Grades on the server and emails results via Mailgun.",
-  "engines": { "node": ">=18" },
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
-    "test": "node scripts/selftest.js",
+    "test": "node scripts/schedule-test.js && node scripts/selftest.js",
+    "test:schedule": "node scripts/schedule-test.js",
     "bank:decrypt": "node scripts/bank.js decrypt",
     "bank:encrypt": "node scripts/bank.js encrypt",
     "bank:check": "node scripts/bank.js check"
+  },
+  "dependencies": {
+    "@vercel/blob": "^2.9.0"
   }
 }
