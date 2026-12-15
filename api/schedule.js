@@ -1,6 +1,6 @@
 // POST /api/schedule  { password, action: "get" }
 //   -> { source, enabled, entries, assessments, updatedAt, version, storage, error?, now }
-// POST /api/schedule  { password, action: "save", enabled, entries, version }
+// POST /api/schedule  { password, action: "save", enabled, entries, version, updatedAt }
 //   -> the saved schedule, same shape as "get"
 // The exam schedule editor on /admin.html: which candidates can take the test, which assessment, and when
 // (Asia/Colombo). Entries are { email, name?, track, level?, start: "2026-12-10 09:00" }; the slot lasts as long as
@@ -35,7 +35,7 @@ module.exports = async (req, res) => {
     if (!(await requireAdmin(body, res))) return;
 
     if (body.action === "save") {
-      const r = await schedule.save({ enabled: body.enabled !== false, entries: body.entries, expectVersion: body.version || null });
+      const r = await schedule.save({ enabled: body.enabled !== false, entries: body.entries, expectVersion: body.version || null, expectUpdatedAt: body.updatedAt || null });
       if (!r.ok) return res.status(r.status).json({ error: r.error });
       console.log(`SCHEDULE SAVED enabled=${r.schedule.enabled} entries=${r.schedule.entries.length}`);
       return res.status(200).json(await view(r.schedule));

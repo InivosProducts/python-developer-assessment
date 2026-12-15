@@ -21,12 +21,20 @@ let sent = null, blobs = new Map(), blobDown = false, blobOps = 0, etagN = 0;
 const realBlob = require("@vercel/blob");
 const fakeBlob = {
   BlobPreconditionFailedError: realBlob.BlobPreconditionFailedError,
+  BlobNotFoundError: realBlob.BlobNotFoundError,
+  async head(pathname) {
+    blobOps++;
+    if (blobDown) throw new Error("Vercel Blob: service unavailable");
+    const b = blobs.get(pathname);
+    if (!b) throw new realBlob.BlobNotFoundError();
+    return { pathname, etag: b.etag };
+  },
   async get(pathname, opts) {
     blobOps++;
     assert.strictEqual(opts.access, "private"); assert.strictEqual(opts.useCache, false, "reads must skip the CDN cache");
     if (blobDown) throw new Error("Vercel Blob: service unavailable");
     const b = blobs.get(pathname);
-    return b ? { statusCode: 200, stream: new Response(b.text).body, headers: new Headers(), blob: { pathname, etag: b.etag } } : null;
+    return b ? { statusCode: 200, stream: new Response(b.text).body, headers: new Headers(), blob: { pathname, etag: "W/" + b.etag } } : null;
   },
   async put(pathname, body, opts) {
     blobOps++;
@@ -265,6 +273,15 @@ const A = (email, when) => schedule.checkAccess(email, at(when));
   // Saving over someone else's change is refused: creating when it already exists, or a stale version.
   assert.strictEqual((await call(api, { password: PW, action: "save", enabled: true, version: null, entries: entriesB })).code, 409);
   assert.strictEqual((await call(api, { password: PW, action: "save", enabled: true, version: '"stale"', entries: entriesB })).code, 409);
+  // Opening the editor and saving with nobody else editing works (the loaded version matches what the save checks).
+  { const g0 = await call(api, { password: PW, action: "get" }); assert.strictEqual(g0.body.version, blobs.get(KEY).etag);
+    const before = blobs.get(KEY);
+    // A version tag that doesn't match but the same updatedAt: nobody else saved, so it's retried and saved.
+    const r0 = await call(api, { password: PW, action: "save", enabled: true, version: '"odd-form"', updatedAt: g0.body.updatedAt, entries: entriesB });
+    assert.strictEqual(r0.code, 200, "same updatedAt: saved");
+    // A different updatedAt means someone else saved: still refused.
+    assert.strictEqual((await call(api, { password: PW, action: "save", enabled: true, version: '"odd-form"', updatedAt: 1, entries: entriesB })).code, 409);
+    blobs.set(KEY, before); schedule.clearCache(); }
   // Switching the schedule off lets anyone with a verified email in, and keeps the entries for later.
   r = await call(api, { password: PW, action: "save", enabled: false, version: v1, entries: entriesB });
   assert.strictEqual(r.code, 200); assert.strictEqual(r.body.enabled, false); assert.strictEqual(r.body.entries.length, 2); assert.notStrictEqual(r.body.version, v1);

@@ -306,7 +306,7 @@ $("saveBtn").onclick=async()=>{
   if($("enabled").checked&&!entries.length&&!confirm("The schedule is on but has no entries, so nobody will be able to start the test. Save anyway?"))return;
   $("saveBtn").disabled=true;
   try{
-    const j=await api("/api/schedule",{action:"save",enabled:$("enabled").checked,version:loaded.version,
+    const j=await api("/api/schedule",{action:"save",enabled:$("enabled").checked,version:loaded.version,updatedAt:loaded.updatedAt,
       entries:entries.map(e=>({email:e.email.trim().toLowerCase(),name:e.name.trim()||undefined,track:e.track,level:e.level||undefined,start:e.start}))});
     showSchedule(j);$("schedMsg").textContent="Saved. Candidates are checked against this schedule from now on.";
   }catch(err){$("schedErr").textContent=err.message+(err.status===409?" (Use “Discard changes” to load the latest version.)":"")}
